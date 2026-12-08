@@ -76,6 +76,9 @@ async function start() {
     if (eintragAbo) { eintragAbo(); eintragAbo = null; }
     z.user = u;
     abmeldenEl.hidden = !u || z.store.modus === 'demo';
+    // ohne Anmeldung keine Menüknöpfe zeigen
+    const nav = document.querySelector('.kopf-nav'); if (nav) nav.hidden = !u;
+    const fb = document.getElementById('feedback'); if (fb) fb.hidden = !u;
     if (!u) { renderLogin(); return; }
     // Zugang prüfen: freigeschaltet (Eintrag in "freigaben") oder Admin (darf Feedback lesen)
     z.adminOk = false; z.zugang = z.store.modus === 'demo' ? 'ok' : 'pruefe';
@@ -148,7 +151,10 @@ function render(erzwingen = false) {
   if (z.zugang === 'wartet') {
     appEl.innerHTML = `<div class="karte anmeldung"><h1>Fast geschafft</h1>
       <p>Hallo ${esc(z.user.email || '')}, dein Konto ist angelegt. Dein Zugang muss aber noch freigeschaltet werden.</p>
-      <p class="klein">Sobald das passiert ist, geht es hier automatisch weiter. Du kannst die Seite offen lassen oder später wiederkommen.</p></div>`;
+      <p class="klein">Sobald das passiert ist, geht es hier automatisch weiter. Du kannst die Seite offen lassen oder später wiederkommen.</p>
+      ${z.user.bestaetigt === false ? `<p class="klein">Wir haben dir außerdem eine E-Mail geschickt, um deine Adresse zu bestätigen. Nichts bekommen? Schau im Spam-Ordner nach oder <button class="link-knopf" data-aktion="bestaetigung">schick sie noch einmal</button>.</p>` : ''}
+      ${z.bestaetigungGesendet ? '<p class="hinweis">Die Bestätigungs-E-Mail ist noch einmal unterwegs.</p>' : ''}
+      <div class="knopfreihe"><button class="zweit" data-aktion="abmelden">Abmelden</button></div></div>`;
     return;
   }
   renderHaupt();
@@ -160,21 +166,50 @@ document.addEventListener('focusout', () => {
   }, 250);
 });
 
-function renderLogin(fehler = '') {
-  appEl.innerHTML = `
-  <form class="karte anmeldung" id="login">
+// Anmelden, Registrieren und Passwort vergessen als getrennte Ansichten
+function renderLogin(meldung = '', modus = z.loginModus || 'anmelden', gut = false) {
+  z.loginModus = modus;
+  const msg = meldung ? `<p class="${gut ? 'hinweis' : 'fehler'}">${esc(meldung)}</p>` : '';
+  const emailWert = esc(z.loginEmail || '');
+  if (modus === 'registrieren') {
+    appEl.innerHTML = `<form class="karte anmeldung" id="registrieren">
+      <h1>Konto erstellen</h1>
+      <label for="email">E-Mail</label>
+      <input id="email" name="email" type="email" autocomplete="username" value="${emailWert}" required>
+      <label for="pw">Passwort (mindestens 6 Zeichen)</label>
+      <input id="pw" name="pw" type="password" autocomplete="new-password" minlength="6" required>
+      <label for="pw2">Passwort wiederholen</label>
+      <input id="pw2" name="pw2" type="password" autocomplete="new-password" minlength="6" required>
+      ${msg}
+      <div class="knopfreihe"><button type="submit">Konto erstellen</button></div>
+      <p class="klein">Du bekommst eine E-Mail, um deine Adresse zu bestätigen. Danach muss dein Zugang noch freigeschaltet werden.</p>
+      <p><button type="button" class="link-knopf" data-login="anmelden">Ich habe schon ein Konto: anmelden</button></p>
+    </form>`;
+    return;
+  }
+  if (modus === 'vergessen') {
+    appEl.innerHTML = `<form class="karte anmeldung" id="vergessen">
+      <h1>Passwort vergessen</h1>
+      <p class="klein">Gib deine E-Mail-Adresse ein. Du bekommst einen Link, mit dem du ein neues Passwort festlegen kannst.</p>
+      <label for="email">E-Mail</label>
+      <input id="email" name="email" type="email" autocomplete="username" value="${emailWert}" required>
+      ${msg}
+      <div class="knopfreihe"><button type="submit">Link schicken</button></div>
+      <p><button type="button" class="link-knopf" data-login="anmelden">Zurück zur Anmeldung</button></p>
+    </form>`;
+    return;
+  }
+  appEl.innerHTML = `<form class="karte anmeldung" id="login">
     <h1>Anmelden</h1>
     <label for="email">E-Mail</label>
-    <input id="email" type="email" autocomplete="username" required>
+    <input id="email" name="email" type="email" autocomplete="username" value="${emailWert}" required>
     <label for="pw">Passwort</label>
-    <input id="pw" type="password" autocomplete="current-password" minlength="6" required>
-    ${fehler ? `<p class="fehler">${esc(fehler)}</p>` : ''}
-    <div class="knopfreihe">
-      <button type="submit">Anmelden</button>
-      <button type="button" class="zweit" data-aktion="registrieren">Konto erstellen</button>
-      <button type="button" class="link-knopf klein" data-aktion="vergessen">Passwort vergessen</button>
-    </div>
-    <p class="klein">Nur freigeschaltete E-Mail-Adressen können Daten speichern.</p>
+    <input id="pw" name="pw" type="password" autocomplete="current-password" minlength="6" required>
+    ${msg}
+    <div class="knopfreihe"><button type="submit">Anmelden</button></div>
+    <p><button type="button" class="link-knopf" data-login="vergessen">Passwort vergessen?</button></p>
+    <div class="trenner"><span>Noch kein Konto?</span></div>
+    <button type="button" class="zweit breit" data-login="registrieren">Neues Konto erstellen</button>
   </form>`;
 }
 
@@ -183,6 +218,8 @@ const fehlertext = (e) => {
   if (c.includes('invalid-credential') || c.includes('wrong-password') || c.includes('user-not-found')) return 'E-Mail oder Passwort falsch.';
   if (c.includes('email-already-in-use')) return 'Für diese E-Mail gibt es schon ein Konto.';
   if (c.includes('weak-password')) return 'Das Passwort braucht mindestens 6 Zeichen.';
+  if (c.includes('invalid-email')) return 'Das sieht nicht nach einer gültigen E-Mail-Adresse aus.';
+  if (c.includes('too-many-requests')) return 'Zu viele Versuche. Bitte kurz warten und dann noch einmal probieren.';
   if (c.includes('network')) return 'Keine Internetverbindung. Die erste Anmeldung braucht Internet.';
   return 'Das hat nicht geklappt: ' + (e && e.message ? e.message : c);
 };
@@ -868,8 +905,22 @@ appEl.addEventListener('submit', async (ev) => {
   const fd = new FormData(form);
 
   if (form.id === 'login') {
-    try { await z.store.anmelden(fd.get('email') || form.email.value, form.pw.value); }
-    catch (e) { renderLogin(fehlertext(e)); }
+    z.loginEmail = (fd.get('email') || '').trim();
+    try { await z.store.anmelden(z.loginEmail, fd.get('pw')); }
+    catch (e) { renderLogin(fehlertext(e), 'anmelden'); }
+    return;
+  }
+  if (form.id === 'registrieren') {
+    z.loginEmail = (fd.get('email') || '').trim();
+    if (fd.get('pw') !== fd.get('pw2')) { renderLogin('Die beiden Passwörter stimmen nicht überein.', 'registrieren'); return; }
+    try { await z.store.registrieren(z.loginEmail, fd.get('pw')); z.loginModus = 'anmelden'; }
+    catch (e) { renderLogin(fehlertext(e), 'registrieren'); }
+    return;
+  }
+  if (form.id === 'vergessen') {
+    z.loginEmail = (fd.get('email') || '').trim();
+    try { await z.store.passwortVergessen(z.loginEmail); renderLogin('Falls es ein Konto mit dieser Adresse gibt, ist der Link unterwegs. Schau auch im Spam-Ordner nach.', 'anmelden', true); }
+    catch (e) { renderLogin(fehlertext(e), 'vergessen'); }
     return;
   }
 
@@ -1059,6 +1110,11 @@ appEl.addEventListener('change', (ev) => {
 });
 
 appEl.addEventListener('click', async (ev) => {
+  const loginKnopf = ev.target.closest('[data-login]');
+  if (loginKnopf) {
+    const em = appEl.querySelector('#email'); if (em) z.loginEmail = em.value.trim();
+    renderLogin('', loginKnopf.dataset.login); return;
+  }
   const tabKnopf = ev.target.closest('[data-tab]');
   if (tabKnopf) {
     z.tab = tabKnopf.dataset.tab; merke('tab', z.tab);
@@ -1071,15 +1127,11 @@ appEl.addEventListener('click', async (ev) => {
   const a = k.dataset.aktion;
   const form = k.closest('form');
 
-  if (a === 'registrieren' || a === 'vergessen') {
-    const email = form.email.value.trim();
-    if (!email) { renderLogin('Bitte zuerst die E-Mail eintragen.'); return; }
-    try {
-      if (a === 'registrieren') await z.store.registrieren(email, form.pw.value);
-      else { await z.store.passwortVergessen(email); renderLogin('Wir haben dir eine E-Mail zum Zurücksetzen geschickt.'); }
-    } catch (e) { renderLogin(fehlertext(e)); }
-    return;
+  if (a === 'bestaetigung') {
+    try { await z.store.bestaetigungSenden(); z.bestaetigungGesendet = true; } catch (e) { console.warn(e); }
+    render(true); return;
   }
+  if (a === 'abmelden') { z.store.abmelden(); return; }
   if (a === 'neu') { z.neuerGrow = true; render(true); return; }
   if (a === 'abbrechen-neu') { z.neuerGrow = false; render(true); return; }
   if (a === 'heute-giessen') { giessen(aktuellerGrow(), heute()); render(true); return; }

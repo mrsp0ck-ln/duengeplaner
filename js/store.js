@@ -15,6 +15,7 @@ export async function firebaseStore(config, onStatus) {
 
   const app = initializeApp(config);
   const auth = authMod.getAuth(app);
+  auth.languageCode = 'de'; // E-Mails von Firebase auf Deutsch
   const db = fs.initializeFirestore(app, {
     localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }),
   });
@@ -33,11 +34,16 @@ export async function firebaseStore(config, onStatus) {
     onUser(cb) {
       return authMod.onAuthStateChanged(auth, (u) => {
         uid = u ? u.uid : null;
-        cb(u ? { uid: u.uid, email: u.email } : null);
+        cb(u ? { uid: u.uid, email: u.email, bestaetigt: u.emailVerified } : null);
       });
     },
     anmelden: (email, pw) => authMod.signInWithEmailAndPassword(auth, email, pw),
-    registrieren: (email, pw) => authMod.createUserWithEmailAndPassword(auth, email, pw),
+    registrieren: async (email, pw) => {
+      const r = await authMod.createUserWithEmailAndPassword(auth, email, pw);
+      try { await authMod.sendEmailVerification(r.user); } catch (e) { console.warn('Bestätigungsmail', e); }
+      return r;
+    },
+    bestaetigungSenden: () => authMod.sendEmailVerification(auth.currentUser),
     passwortVergessen: (email) => authMod.sendPasswordResetEmail(auth, email),
     abmelden: () => authMod.signOut(auth),
 
@@ -162,7 +168,7 @@ export function lokalerStore() {
   return {
     modus: 'demo',
     onUser(cb) { cb({ uid: 'demo', email: 'Demo-Modus (nur dieses Gerät)' }); return () => {}; },
-    anmelden: async () => {}, registrieren: async () => {}, passwortVergessen: async () => {},
+    anmelden: async () => {}, registrieren: async () => {}, passwortVergessen: async () => {}, bestaetigungSenden: async () => {},
     abmelden: async () => {},
     onGrows(cb) {
       return abo(() => cb(Object.entries(daten.grows).map(([id, g]) => ({ id, ...g }))
