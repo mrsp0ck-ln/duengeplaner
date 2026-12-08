@@ -306,6 +306,8 @@ const fehlertext = (e) => {
   return 'Das hat nicht geklappt: ' + (e && e.message ? e.message : c);
 };
 
+// Stand dieser Version, wird bei jedem Update angepasst
+const STAND = '08.12.2026, 21:21';
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
 const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Dünger'], ['konto', 'Konto']];
 const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);
@@ -923,7 +925,8 @@ function tabLampen() {
 function tabKonto() {
   return `<div class="karte"><h2 style="margin-top:0">Angemeldet als</h2>
       <p>${esc((z.user && z.user.email) || '')}</p>
-      <div class="knopfreihe"><button class="zweit" data-aktion="abmelden">Abmelden</button></div></div>
+      <div class="knopfreihe"><button class="zweit" data-aktion="abmelden">Abmelden</button></div>
+      <p class="klein stand">App-Stand: ${STAND}</p></div>
     <form class="karte" data-form="pwneu" id="pwneuform">
       <h2 style="margin-top:0">Passwort ändern</h2>
       <p class="klein">Geht sofort, ohne E-Mail. Zur Sicherheit wird dein bisheriges Passwort abgefragt.</p>
@@ -1030,6 +1033,7 @@ function tabAnleitung() {
     </ul>
     <h2>Sicherheit</h2>
     <p class="klein">Calcinit kann laut Etikett schwere Augenschäden verursachen und ist beim Verschlucken gesundheitsschädlich. Beim Abwiegen und Ansetzen Schutzbrille und Handschuhe tragen, Kanister außer Reichweite von Kindern und Haustieren aufbewahren, dabei nicht essen und trinken.</p>
+  <p class="klein stand">App-Stand: ${STAND}</p>
   </div>`;
 }
 
