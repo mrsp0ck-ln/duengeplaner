@@ -252,3 +252,6 @@ tr.aktuell td.c-mg { background: var(--s-mg); }
 @media (max-width: 520px) { table.plan.sieben th, table.plan.sieben td { padding-left: 3px; padding-right: 3px; } table.plan.sieben td.zahl { font-size: 0.85em; } }
 @media (max-width: 520px) { table.plan.sieben .knoepfe { flex-wrap: wrap; } }
 @media (max-width: 520px) { table.plan.sieben td:first-child { font-size: 12.5px; } table.plan.sieben th, table.plan.sieben td { padding-left: 2px; padding-right: 2px; } }
+.frage-karte { border: 2px solid var(--gruen); }
+.frage-karte label.check { display: block; margin: 8px 0; }
+p.tipp { margin: 4px 4px 14px; }

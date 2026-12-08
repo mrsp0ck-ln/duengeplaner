@@ -130,7 +130,7 @@ function starteDaten() {
       if (!aktuellerGrow()) waehleGrow(liste[0] ? liste[0].id : null, false);
       render();
     }, fehler));
-    abos.push(z.store.onGrundwerte((gw) => { z.grundwerte = gw; render(); }, fehler));
+    abos.push(z.store.onGrundwerte((gw) => { z.grundwerte = gw; z.gwGeladen = true; render(); }, fehler));
     abos.push(z.store.onWasser((w) => { z.wasser = w; render(); }, fehler));
     abos.push(z.store.onMesswerte((m) => { z.messwerte = m || {}; render(); }, fehler));
     abos.push(z.store.onLicht((l) => { z.licht = l || {}; render(); }, fehler));
@@ -306,7 +306,7 @@ const fehlertext = (e) => {
 };
 
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
-const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Nährstoffe'], ['konto', 'Konto']];
+const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Dünger'], ['konto', 'Konto']];
 const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);
 const istEinst = () => einstTabs().some(([k]) => k === z.tab);
 
@@ -363,9 +363,11 @@ function renderHaupt() {
     </div>`;
   }
 
+  if (z.gwGeladen && !(z.grundwerte && z.grundwerte.duenger && z.grundwerte.duenger.gefragt)) html += duengerFrage();
+
   if (zeigeNeu) {
     html += `<h1>Neuer Grow</h1>` + growFormular({
-      typ: 'photo', bluetedauer: P.BLUETEDAUER.photo.standard, calcium: 'calcinit', kanne: 5, start: heute(), startProzent: 100,
+      typ: 'photo', bluetedauer: P.BLUETEDAUER.photo.standard, calcium: P.calciumQuelle({ calcium: 'auto' }, z.grundwerte) || 'auto', erde: 'unbekannt', kanne: 5, start: heute(), startProzent: 100,
     }, true);
     appEl.innerHTML = html;
     return;
@@ -382,7 +384,29 @@ function renderHaupt() {
   appEl.innerHTML = html;
 }
 
-function caName(c) { return c === 'calmag' ? 'CalMag' : 'Calcinit'; }
+// Beim ersten Mal fragen, welche Dünger vorhanden sind
+const DUENGER_LISTE = [
+  ['calcinit', 'YaraLiva Calcinit', 'Calcium'], ['calmag_canna', 'Canna CalMag Agent', 'Calcium'],
+  ['calmag_biobizz', 'BioBizz CalMag', 'Calcium'], ['calmag_ghe', 'GHE / Terra Aquatica Calcium Magnesium', 'Calcium'],
+  ['bittersalz', 'Bittersalz (Magnesiumsulfat)', 'Magnesium'],
+];
+function duengerFrage() {
+  if (!z.vorratEntwurf) {
+    const d = (z.grundwerte && z.grundwerte.duenger) || {};
+    z.vorratEntwurf = Object.fromEntries(DUENGER_LISTE.map(([k]) => [k, !!d[k]]));
+  }
+  return `<div class="karte frage-karte"><h1>Welche Dünger hast du?</h1>
+    <p>Hakaphos Blau, Hakaphos Rot und MKP braucht die App immer. Hak an, was du <b>zusätzlich</b> zu Hause hast. Die App stellt dann für jeden Grow das Passende ein und rechnet die Mengen danach.</p>
+    ${DUENGER_LISTE.map(([k, name]) => `<label class="check"><input type="checkbox" data-aktion="vorrat-entwurf" data-duenger="${k}" ${z.vorratEntwurf[k] ? 'checked' : ''}>${esc(name)}</label>`).join('')}
+    <p class="klein">Nichts davon? Dann einfach so bestätigen. Ändern kannst du das später unter Einstellungen → Dünger.</p>
+    <div class="knopfreihe"><button data-aktion="vorrat-fertig">Passt so</button></div></div>`;
+}
+
+function caName(c) { const q = P.CALCIUM_QUELLEN[P.quelleNormal(c)]; return q ? q.name : 'Calcium'; }
+// Calcium-Quelle, die ein Grow gerade tatsächlich nutzt (bei "Automatisch" von der App gewählt)
+function quelleVon(grow) { return P.calciumQuelle(grow, z.grundwerte); }
+// gespeicherte Wahl eines Grows (ohne Rückfall), für "aufgebraucht"
+function quelleVonRoh(grow) { const q = P.quelleNormal(grow.calcium); return q === 'auto' ? quelleVon(grow) : q; }
 
 function wasserHinweis() {
   const w = P.wasserWirksam(z.wasser);
@@ -400,7 +424,7 @@ function tabHeute(grow) {
   let status;
   if (s.zustand === 'anzucht') {
     status = `<div class="karte"><div class="phase">Anzucht im Zwischentopf</div><div class="woche">Tag ${s.tag}</div>
-      <p class="klein">Lightmix ist vorgedüngt, meist reicht Wasser mit pH 6,2–6,5. Werden die Blätter hell, den Haken in der Blau-Spalte setzen, dann wird beim Gießen schwach Blau mit eingetragen. Umtopfen in den Endtopf, wenn die Wurzeln 3–4 Tage unten sichtbar sind.</p>
+      <p class="klein">${esc(P.erdeVon(grow).name === P.ERDEN.unbekannt.name ? 'Die Erde' : P.erdeVon(grow).name)} ist vorgedüngt, meist reicht Wasser mit pH 6,2–6,5. Werden die Blätter hell, den Haken in der Blau-Spalte setzen, dann wird beim Gießen schwach Blau mit eingetragen. Umtopfen in den Endtopf, wenn die Wurzeln 3–4 Tage unten sichtbar sind.</p>
       ${heuteGegossen()}</div>`;
   } else if (s.zustand === 'ernte') {
     status = `<div class="karte"><div class="phase">Erntezeit</div><p>Die geplante Blütezeit ist vorbei (Ernte ca. ${P.datumDe(P.isoAus(e.ernte))}).</p></div>`;
@@ -429,18 +453,32 @@ function tabHeute(grow) {
         ${dose('Hakaphos Blau', k.blau, pl.blau, 'blau')}
         ${dose('Hakaphos Rot', k.rot, pl.rot, 'rot')}
         ${dose('MKP', k.mkp, pl.mkp, 'mkp')}
-        ${dose(caName(ph.calcium), k.calcium, ph.calcium === 'calmag' ? pl.calmag : pl.calcinit, 'ca')}
+        ${ph.calcium ? dose(caName(ph.calcium), k.calcium, pl.calcium, 'ca') : ''}
         ${k.bittersalz ? dose('Bittersalz', k.bittersalz, pl.bittersalz, 'mg') : ''}
       </div>
       ${ph.loesung.istGabe ? `<div class="knopfreihe" style="margin-top:4px">${mengenWahl(grow)}</div>
       <p class="klein">Mehr bei hungrigen Pflanzen (untere Blätter werden früh hell), weniger bei braunen Blattspitzen.</p>` : ''}
       ${geschaetzt.length ? `<p class="klein">Geschätzt, weil noch nicht gemeldet: ${geschaetzt.join(' und ')}.</p>` : ''}
+      ${leerKnoepfe(ph)}
+      ${P.erdeHinweis(grow) ? `<p class="hinweis klein">${esc(P.erdeHinweis(grow))}</p>` : ''}
       ${lichtHeute(grow)}
       ${letzteHtml}
       ${heuteGegossen()}
     </div>` + mischAnleitung(grow, ph);
   }
-  return h + meldeKarte(grow) + status;
+  const tipp = P.duengerTipp(z.grundwerte, z.wasser);
+  return h + (z.leerMeldung ? `<div class="hinweis">${esc(z.leerMeldung)}</div>` : '') + meldeKarte(grow) + status
+    + (tipp ? `<p class="klein tipp">💡 ${esc(tipp)}</p>` : '');
+}
+
+// Knöpfe, um einen Dünger als aufgebraucht zu melden
+function leerKnoepfe(ph) {
+  const v = P.vorrat(z.grundwerte);
+  const k = [];
+  if (ph.calcium && v[ph.calcium]) k.push([ph.calcium, caName(ph.calcium)]);
+  if (v.bittersalz) k.push(['bittersalz', 'Bittersalz']);
+  if (!k.length) return '';
+  return `<p class="klein">Etwas leer? ${k.map(([key, name]) => `<button class="link-knopf" data-aktion="leer" data-duenger="${key}">${esc(name)} ist aufgebraucht</button>`).join(' · ')}</p>`;
 }
 
 function lichtHeute(grow) {
@@ -468,10 +506,11 @@ function mischAnleitung(grow, ph) {
   if (salze.length) schritte.push(`${salze.join(', ')} dazugeben und umrühren.`);
   if (k.bittersalz) schritte.push(`<b class="t-mg">${zahl(k.bittersalz)} ml Bittersalz</b> dazugeben und umrühren.`);
   if (k.calcium) schritte.push(`<b class="t-ca">${zahl(k.calcium)} ml ${ca}</b> dazugeben und umrühren.`);
+  const mgHinweis = ph.loesung.mgKnapp ? `<p class="hinweis klein">Dein Wasser hat wenig Magnesium (in der Lösung nur ca. ${ph.loesung.mg} mg/l). Mit Bittersalz könnte die App das ausgleichen. Hast du welches, setz unter Einstellungen → Dünger den Haken.</p>` : '';
   schritte.push(`EC und pH messen.${ph.loesung.istGabe ? ` Erwartet: EC ca. ${zahl(ph.loesung.ecErwartet)}.` : ''}${mw ? ` Zuletzt gemessen in dieser Woche: EC ${zahl(mw.ec) || '–'}, pH ${zahl(mw.ph) || '–'}.` : ''}`);
   schritte.push('Liegt der pH über 6,5, mit pH-Minus auf 6,2–6,5 senken, umrühren, nachmessen.');
   return `<div class="karte"><h2 style="margin-top:0">Mischanleitung</h2>
-    <ol class="schritte">${schritte.map((x) => `<li>${x}</li>`).join('')}</ol>
+    <ol class="schritte">${schritte.map((x) => `<li>${x}</li>`).join('')}</ol>${mgHinweis}
     <p class="klein"><button class="link-knopf" data-tab="anleitung">So setzt du die Stammlösungen an</button></p>
     <p class="klein">${esc(ph.hinweis)} ${esc(P.phHinweis(z.wasser && z.wasser.kh).replace(/^pH erst messen[^.]*\. Liegt er über 6,5, mit pH-Minus auf 6,2–6,5 senken\.\s*/, ''))}</p>
     ${ph.loesung.istGabe ? `<p class="klein">In der Lösung ca.: N ${ph.loesung.n} · P ${ph.loesung.p} · K ${ph.loesung.k} · Ca ${ph.loesung.ca} · Mg ${ph.loesung.mg} mg/l</p>` : ''}
@@ -543,7 +582,8 @@ function eintragKurz(e) {
 
 // Zeilen des Plans: Kopf, Wochen und eingeschobene Gießeinträge. nurAktuell: nur die Woche von heute.
 function planTabelle(grow, p, t, nurAktuell = false) {
-  const ca = caName(grow.calcium);
+  const qv = quelleVon(grow);
+  const ca = !qv ? 'Calcium' : qv === 'calcinit' ? 'Calcinit' : 'CalMag';
   const e = p.eckdaten;
   const v = (x) => (x ? zahl(x) + ' ml' : '–');
   const mitBitter = P.wochen(p).some((w) => w.proKanne.bittersalz > 0);
@@ -642,7 +682,7 @@ function giessen(grow, datum) {
   z.store.saveEintrag(grow.id, {
     datum, phase: v.phase,
     blau: v.blau, rot: v.rot, mkp: v.mkp, calcium: v.calcium, bittersalz: v.bittersalz || 0,
-    calciumQuelle: grow.calcium === 'calmag' ? 'calmag' : 'calcinit',
+    calciumQuelle: quelleVon(grow),
     prozent: Number(grow.startProzent ?? 100),
     nurWasser: !(v.blau || v.rot || v.mkp || v.calcium || v.bittersalz),
     gespeichert: Date.now(),
@@ -664,7 +704,7 @@ function vorschlag(grow, datum) {
 
 function tabProtokoll(grow) {
   const b = z.bearbeite;
-  const ca = caName(grow.calcium);
+  const ca = caName(quelleVon(grow));
   const f = (id, name, wert) => `<div><label for="${id}">${name}</label><input id="${id}" name="${id}" inputmode="decimal" value="${esc(zahl(wert))}"></div>`;
   let formular = '';
   if (b) {
@@ -675,7 +715,7 @@ function tabProtokoll(grow) {
       <div><label>Woche</label><div style="padding:10px 0">${esc(b.phase || '')}</div></div>
     </div>
     <div class="raster">
-      ${f('blau', 'Blau (ml)', b.blau)}${f('rot', 'Rot (ml)', b.rot)}${f('mkp', 'MKP (ml)', b.mkp)}${f('calcium', caName(b.calciumQuelle || grow.calcium) + ' (ml)', b.calcium)}${f('bittersalz', 'Bittersalz (ml)', b.bittersalz)}
+      ${f('blau', 'Blau (ml)', b.blau)}${f('rot', 'Rot (ml)', b.rot)}${f('mkp', 'MKP (ml)', b.mkp)}${f('calcium', caName(b.calciumQuelle || quelleVon(grow)) + ' (ml)', b.calcium)}${f('bittersalz', 'Bittersalz (ml)', b.bittersalz)}
     </div>
     <div class="raster">
       ${f('liter', 'Gegossen (L)', b.liter)}${f('ecLoesung', 'EC Gießlösung', b.ecLoesung)}${f('phLoesung', 'pH Gießlösung', b.phLoesung)}
@@ -732,9 +772,17 @@ function growFormular(g, neu) {
     </div>
     <p class="klein">${neu ? (typ === 'photo' ? 'Umtopfen, Umstellung auf 12/12 und erste Blütenansätze meldest du später im Reiter Heute, sobald es so weit ist.' : 'Umtopfen und erste Blütenansätze meldest du später im Reiter Heute, sobald es so weit ist.') : 'Hier lassen sich alle Daten nachträglich korrigieren.'}</p>
     <div class="raster">
+      <div><label for="erde">Erde</label><select id="erde" name="erde">
+        ${Object.entries(P.ERDEN).map(([k, e]) => `<option value="${k}" ${(g.erde || 'unbekannt') === k ? 'selected' : ''}>${esc(e.name)} (${e.wochen} ${e.wochen === 1 ? 'Woche' : 'Wochen'} nur Wasser)</option>`).join('')}</select></div>
       <div><label for="calcium">Calcium-Quelle</label><select id="calcium" name="calcium">
-        <option value="calcinit" ${g.calcium !== 'calmag' ? 'selected' : ''}>Calcinit</option>
-        <option value="calmag" ${g.calcium === 'calmag' ? 'selected' : ''}>Canna CalMag</option></select></div>
+        ${(() => {
+          const v = P.vorrat(z.grundwerte);
+          const gew = P.quelleNormal(g.calcium || 'auto');
+          const auto = P.calciumQuelle({ calcium: 'auto' }, z.grundwerte);
+          const da = Object.entries(P.CALCIUM_QUELLEN).filter(([k]) => v[k] || k === gew);
+          return da.map(([k, q]) => `<option value="${k}" ${gew === k ? 'selected' : ''}>${esc(q.name)}${k === auto ? ' (empfohlen)' : ''}${!v[k] ? ' (nicht mehr vorhanden)' : ''}</option>`).join('')
+            + `<option value="auto" ${gew === 'auto' || !P.CALCIUM_QUELLEN[gew] ? 'selected' : ''}>${da.length ? 'Automatisch wählen lassen' : 'Keiner vorhanden (nur Leitungswasser)'}</option>`;
+        })()}</select></div>
       <div><label for="kanne">Kannengröße (L)</label><input id="kanne" name="kanne" inputmode="decimal" value="${esc(zahl(g.kanne || 5))}"></div>
     </div>
 
@@ -994,7 +1042,22 @@ function tabGrundwerte() {
       <tbody>${zeilen}</tbody></table></div>`;
   };
   const d = P.DUENGER;
-  return `<form class="karte" data-form="grundwerte" id="grundwerteform">
+  const v = P.vorrat(z.grundwerte);
+  const haken = (k, text, hilfe = '') => `<label class="check"><input type="checkbox" data-aktion="vorrat" data-duenger="${k}" ${v[k] ? 'checked' : ''}>${text}${hilfe ? ` <span class="klein">${hilfe}</span>` : ''}</label>`;
+  const auto = P.calciumQuelle({ calcium: 'auto' }, z.grundwerte);
+  return `<div class="karte"><h1>Meine Dünger</h1>
+    <p class="klein">Hakaphos Blau, Hakaphos Rot und MKP braucht die App immer. Hak hier an, was du sonst noch hast. Die App sucht sich dann selbst aus, was am besten passt, und rechnet die Mengen danach.</p>
+    <h2>Calcium</h2>
+    ${haken('calcinit', 'YaraLiva Calcinit', '(als Stammlösung 100 g/L)')}
+    ${haken('calmag_canna', 'Canna CalMag Agent')}
+    ${haken('calmag_biobizz', 'BioBizz CalMag')}
+    ${haken('calmag_ghe', 'GHE / Terra Aquatica Calcium Magnesium')}
+    <h2>Magnesium</h2>
+    ${haken('bittersalz', 'Bittersalz (Magnesiumsulfat)', '(als Stammlösung 100 g/L)')}
+    <p class="hinweis klein">${auto ? `Die App nimmt jetzt <b>${esc(caName(auto))}</b>${v.bittersalz ? ' und bei Bedarf Bittersalz' : ''}.` : 'Ohne Calcium-Dünger rechnet die App nur mit dem Calcium aus deinem Leitungswasser.'} ${v.bittersalz && v.calcinit ? 'Mit Calcinit und Bittersalz lassen sich Calcium und Magnesium getrennt und am genauesten dosieren.' : !v.bittersalz ? 'Mit Bittersalz könnte sie Magnesium gezielt ergänzen, wenn dein Wasser zu wenig hat.' : ''} Im Grow unter Bearbeiten lässt sich die Calcium-Quelle auch fest einstellen.</p>
+    ${P.duengerTipp(z.grundwerte, z.wasser) ? `<p class="klein tipp">💡 ${esc(P.duengerTipp(z.grundwerte, z.wasser))}</p>` : ''}
+  </div>
+  <form class="karte" data-form="grundwerte" id="grundwerteform">
     <h1>Nährstoffziele</h1>
     <p class="klein">So viel soll in der fertigen Gießlösung stehen (mg pro Liter). Die App rechnet daraus die ml Stammlösung: im Wachstum Hakaphos Blau aus dem Stickstoff, in der Blüte Hakaphos Rot aus dem Kalium, MKP aus dem Phosphor, Calcinit bzw. CalMag aus dem Calcium abzüglich deines Leitungswassers. Stickstoff in der Blüte und Magnesium sind Mindestwerte: Fehlt etwas, gibt die App etwas Blau bzw. Bittersalz dazu. Gilt für alle deine Grows. Du musst hier nichts ändern, die Standardwerte passen für die meisten.</p>
     ${tabelle('photo', 'Photoperiode')}
@@ -1004,7 +1067,9 @@ function tabGrundwerte() {
   <div class="karte"><h2 style="margin-top:0">Gerechnet wird mit</h2>
     <ul class="klein">
       <li>${d.blau.name}</li><li>${d.rot.name}</li><li>${d.mkp.name}</li><li>${d.calcinit.name}</li><li>${d.bittersalz.name} (nur wenn dein Wasser zu wenig Magnesium hat)</li>
-      <li>Canna CalMag: ca. ${P.CALMAG_CA_JE_ML} mg Calcium je ml (der Hersteller nennt keinen genauen Wert)</li>
+      <li>Canna CalMag Agent (5,9 % N, 6,8 % CaO, 2,4 % MgO, 1,258 kg je Liter): je ml ca. ${P.CALMAG_N_JE_ML} mg Stickstoff, ${P.CALMAG_CA_JE_ML} mg Calcium, ${P.CALMAG_MG_JE_ML} mg Magnesium</li>
+      <li>BioBizz CalMag (4,2 % CaO, 1,7 % MgO, ohne Stickstoff): je ml ca. 35 mg Calcium, 12 mg Magnesium</li>
+      <li>GHE / Terra Aquatica Calcium Magnesium (4 % CaO, 1 % MgO): je ml ca. 34 mg Calcium, 7 mg Magnesium (Dichte geschätzt)</li>
       <li>Stammlösungen mit 100 g Salz auf 1 L, also 1 ml = 0,1 g</li>
     </ul>
   </div>`;
@@ -1071,6 +1136,7 @@ appEl.addEventListener('submit', async (ev) => {
       umstellung: typ === 'photo' ? (fd.get('umstellung') ?? alt.umstellung ?? '') : '',
       bluete: fd.get('bluete') ?? alt.bluete ?? '',
       calcium: fd.get('calcium'),
+      erde: fd.get('erde') || alt.erde || 'unbekannt',
       startProzent: Number(alt.startProzent ?? 100),
       kanne: zahlAus(fd.get('kanne')) || 5,
       abgeschlossen: neu ? false : fd.get('abgeschlossen') === 'on',
@@ -1164,7 +1230,7 @@ appEl.addEventListener('submit', async (ev) => {
       mkp: nurWasser ? 0 : (zahlAus(fd.get('mkp')) || 0),
       calcium: nurWasser ? 0 : (zahlAus(fd.get('calcium')) || 0),
       bittersalz: nurWasser ? 0 : (zahlAus(fd.get('bittersalz')) || 0),
-      calciumQuelle: grow.calcium === 'calmag' ? 'calmag' : 'calcinit',
+      calciumQuelle: (z.bearbeite && z.bearbeite.calciumQuelle) || quelleVon(grow),
       liter: zahlAus(fd.get('liter')),
       ecLoesung: zahlAus(fd.get('ecLoesung')),
       phLoesung: zahlAus(fd.get('phLoesung')),
@@ -1197,13 +1263,24 @@ appEl.addEventListener('submit', async (ev) => {
       ziele[typ][k] = ziele[typ][k] || {};
       ziele[typ][k][feld] = zahlAus(wert) || 0;
     }
-    z.store.saveGrundwerte({ ziele });
+    z.store.saveGrundwerte({ ...(z.grundwerte || {}), ziele });
     render(true);
   }
 });
 
 appEl.addEventListener('change', (ev) => {
   const t = ev.target;
+  if (t.dataset && t.dataset.aktion === 'vorrat-entwurf') {
+    z.vorratEntwurf = { ...(z.vorratEntwurf || {}), [t.dataset.duenger]: t.checked };
+    return;
+  }
+  if (t.dataset && t.dataset.aktion === 'vorrat') {
+    const duenger = { ...P.vorrat(z.grundwerte), [t.dataset.duenger]: t.checked, gefragt: true };
+    z.grundwerte = { ...(z.grundwerte || {}), duenger };
+    z.store.saveGrundwerte(z.grundwerte);
+    render(true);
+    return;
+  }
   if (t.id === 'growwahl') { waehleGrow(t.value); return; }
   if (t.dataset && (t.dataset.aktion === 'lampe-waehlen' || t.dataset.aktion === 'lichtstunden')) {
     const g = aktuellerGrow();
@@ -1235,11 +1312,11 @@ appEl.addEventListener('change', (ev) => {
   if (t.id === 'datum' && t.form && t.form.id === 'eintragform' && !z.bearbeite) {
     const v = vorschlag(aktuellerGrow(), t.value);
     const form = t.form;
-    ['blau', 'rot', 'mkp', 'calcium'].forEach((k) => { form.elements[k].value = zahl(v[k]); });
+    ['blau', 'rot', 'mkp', 'calcium', 'bittersalz'].forEach((k) => { if (form.elements[k]) form.elements[k].value = zahl(v[k]); });
     document.getElementById('phasename').textContent = v.phase;
   }
   if (t.id === 'nurWasser' && t.checked) {
-    ['blau', 'rot', 'mkp', 'calcium'].forEach((k) => { t.form.elements[k].value = '0'; });
+    ['blau', 'rot', 'mkp', 'calcium', 'bittersalz'].forEach((k) => { if (t.form.elements[k]) t.form.elements[k].value = '0'; });
   }
 });
 
@@ -1253,6 +1330,7 @@ appEl.addEventListener('click', async (ev) => {
   if (tabKnopf) {
     z.tab = tabKnopf.dataset.tab; merke('tab', z.tab);
     z.bearbeite = null;
+    z.leerMeldung = null;
     render(true); window.scrollTo(0, 0);
     return;
   }
@@ -1270,6 +1348,42 @@ appEl.addEventListener('click', async (ev) => {
   if (a === 'neu') { z.neuerGrow = true; render(true); return; }
   if (a === 'abbrechen-neu') { z.neuerGrow = false; render(true); return; }
   if (a === 'heute-giessen') { giessen(aktuellerGrow(), heute()); render(true); return; }
+  if (a === 'vorrat-fertig') {
+    const duenger = { ...(z.vorratEntwurf || {}), gefragt: true };
+    z.grundwerte = { ...(z.grundwerte || {}), duenger };
+    z.store.saveGrundwerte(z.grundwerte);
+    // laufende Grows ohne passende Quelle bekommen die Empfehlung fest eingestellt
+    const empf = P.calciumQuelle({ calcium: 'auto' }, z.grundwerte);
+    for (const g of z.grows) {
+      const q = P.quelleNormal(g.calcium);
+      if (!g.abgeschlossen && empf && !(P.CALCIUM_QUELLEN[q] && duenger[q])) z.store.saveGrow({ ...g, calcium: empf });
+    }
+    z.vorratEntwurf = null;
+    render(true);
+    return;
+  }
+  if (a === 'leer') {
+    const key = k.dataset.duenger;
+    const name = key === 'bittersalz' ? 'Bittersalz' : caName(key);
+    if (!confirm(`${name} ist aufgebraucht? Die App rechnet dann ohne weiter.`)) return;
+    const duenger = { ...P.vorrat(z.grundwerte), [key]: false, gefragt: true };
+    z.grundwerte = { ...(z.grundwerte || {}), duenger };
+    z.store.saveGrundwerte(z.grundwerte);
+    const grow = aktuellerGrow();
+    let text = `${name} aufgebraucht.`;
+    if (key !== 'bittersalz') {
+      const neu = P.calciumQuelle({ calcium: 'auto' }, z.grundwerte);
+      for (const g of z.grows) if (!g.abgeschlossen && quelleVonRoh(g) === key) z.store.saveGrow({ ...g, calcium: neu || 'auto' });
+      text += neu ? ` Ab jetzt rechnet die App mit ${caName(neu)}.` : ' Es ist kein Calcium-Dünger mehr da, die App rechnet nur noch mit dem Calcium aus dem Leitungswasser.';
+    } else {
+      text += ' Ab jetzt ohne Bittersalz.';
+    }
+    if (grow) ereignis(grow, text);
+    const tipp = P.duengerTipp(z.grundwerte, z.wasser);
+    z.leerMeldung = text + (tipp ? ' ' + tipp : '');
+    render(true);
+    return;
+  }
   if (a === 'giessen') {
     const t = P.tagAus(heute());
     const von = Number(k.dataset.von), bis = Number(k.dataset.bis);
@@ -1358,7 +1472,7 @@ appEl.addEventListener('click', async (ev) => {
     return;
   }
   if (a === 'standard') {
-    if (confirm('Alle Grundwerte auf den Standard zurücksetzen?')) { z.store.saveGrundwerte({ ziele: {} }); render(true); }
+    if (confirm('Alle Grundwerte auf den Standard zurücksetzen?')) { z.store.saveGrundwerte({ ...(z.grundwerte || {}), ziele: {} }); render(true); }
     return;
   }
   if (a === 'export') {

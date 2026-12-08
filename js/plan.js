@@ -55,8 +55,41 @@ function jeMl(d) {
   };
 }
 export const JE_ML = Object.fromEntries(Object.entries(DUENGER).map(([k, d]) => [k, jeMl(d)]));
-// Canna CalMag: Hersteller nennt keine genauen Gehalte; Annahme ca. 58 mg Calcium je ml
-export const CALMAG_CA_JE_ML = 58;
+// Canna CalMag Agent laut Etikett: 5,9 % N, 6,8 % CaO, 2,4 % MgO, 1 L wiegt 1,258 kg
+// -> je ml: 74 mg N, 61 mg Ca, 18 mg Mg
+export const CALMAG_CA_JE_ML = 61;
+export const CALMAG_MG_JE_ML = 18;
+export const CALMAG_N_JE_ML = 74;
+
+// Mögliche Calcium-Quellen, Gehalte in mg je ml (Calcinit: je ml Stammlösung 100 g/L)
+//   BioBizz CalMag: 4,2 % CaO, 1,7 % MgO, ohne Stickstoff, 1 L ca. 1,18 kg
+//   GHE / Terra Aquatica CalMag: 4 % CaO, 1 % MgO, Dichte angenommen 1,2 kg/L
+export const CALCIUM_QUELLEN = {
+  calcinit:       { name: 'Calcinit', lang: 'YaraLiva Calcinit (Stammlösung)', ca: 18.6, mg: 0, n: 15.5, ec: 0.12, stamm: true },
+  calmag_canna:   { name: 'Canna CalMag', lang: 'Canna CalMag Agent', ca: CALMAG_CA_JE_ML, mg: CALMAG_MG_JE_ML, n: CALMAG_N_JE_ML, ec: 0.3 },
+  calmag_biobizz: { name: 'BioBizz CalMag', lang: 'BioBizz CalMag', ca: 35, mg: 12, n: 0, ec: 0.1 },
+  calmag_ghe:     { name: 'GHE CalMag', lang: 'GHE / Terra Aquatica Calcium Magnesium', ca: 34, mg: 7, n: 0, ec: 0.15 },
+};
+// Was man im Haus hat. Hakaphos Blau, Rot und MKP setzt die App immer voraus.
+export const STANDARD_VORRAT = { calcinit: true, calmag_canna: true, calmag_biobizz: false, calmag_ghe: false, bittersalz: false };
+export function vorrat(grundwerte) {
+  return { ...STANDARD_VORRAT, ...((grundwerte && grundwerte.duenger) || {}) };
+}
+// Alte Grows speichern 'calmag' für Canna
+export function quelleNormal(q) { return q === 'calmag' ? 'calmag_canna' : q; }
+// Welche Calcium-Quelle ein Grow nutzt. 'auto' (Standard): die App wählt aus dem, was man hat.
+//   Mit Bittersalz und Calcinit: Calcinit (Magnesium kommt dann gezielt über Bittersalz).
+//   Sonst ein CalMag, das möglichst viel Magnesium je Calcium mitbringt, zuletzt Calcinit.
+export function calciumQuelle(grow, grundwerte) {
+  const v = vorrat(grundwerte);
+  const gewaehlt = quelleNormal(grow && grow.calcium);
+  if (gewaehlt && gewaehlt !== 'auto' && CALCIUM_QUELLEN[gewaehlt] && v[gewaehlt]) return gewaehlt;
+  const da = Object.keys(CALCIUM_QUELLEN).filter((k) => v[k]);
+  if (!da.length) return null;
+  if (v.bittersalz && v.calcinit) return 'calcinit';
+  const calmags = da.filter((k) => k !== 'calcinit').sort((a, b) => CALCIUM_QUELLEN[b].mg / CALCIUM_QUELLEN[b].ca - CALCIUM_QUELLEN[a].mg / CALCIUM_QUELLEN[a].ca);
+  return calmags[0] || 'calcinit';
+}
 // grobe EC-Erhöhung je ml/L Stammlösung (mS/cm), nur als Anhaltspunkt
 export const EC_JE_ML = { blau: 0.10, rot: 0.10, mkp: 0.07, calcinit: 0.12, calmag: 0.3, bittersalz: 0.08 };
 
@@ -74,11 +107,17 @@ export function wasserWirksam(wasser) {
 }
 
 // Berechnet ml Stammlösung je Liter (ungerundet) aus den Zielen.
-export function berechneProLiter(ziel, wasser) {
+export function berechneProLiter(ziel, wasser, quelle = 'calcinit', mitBitter = true) {
   const w = wasserWirksam(wasser);
   const J = JE_ML;
-  const r = { blau: 0, rot: 0, mkp: 0, calcinit: 0, bittersalz: 0 };
-  if (ziel.ca) r.calcinit = Math.max(0, (ziel.ca - w.ca) / J.calcinit.ca);
+  const r = { blau: 0, rot: 0, mkp: 0, calcinit: 0, calcium: 0, bittersalz: 0, mgFehlt: 0 };
+  const caFehlt = ziel.ca ? Math.max(0, ziel.ca - w.ca) : 0;
+  r.calcinit = caFehlt / J.calcinit.ca;
+  const Q = CALCIUM_QUELLEN[quelleNormal(quelle)];
+  r.calcium = Q ? caFehlt / Q.ca : 0;
+  // Stickstoff und Magnesium, die die Calcium-Quelle schon mitbringt
+  const caN = Q ? r.calcium * Q.n : 0;
+  const caMg = Q ? r.calcium * Q.mg : 0;
   // Kalium und Phosphor aus Rot und MKP; was Blau schon mitbringt, wird abgezogen
   const kaliumTeil = () => {
     const k = Math.max(0, (ziel.k || 0) - r.blau * J.blau.k);
@@ -98,12 +137,12 @@ export function berechneProLiter(ziel, wasser) {
   };
   if (ziel.n && !ziel.k) {
     // Wachstum: Stickstoff kommt aus Blau
-    r.blau = Math.max(0, (ziel.n - r.calcinit * J.calcinit.n) / J.blau.n);
+    r.blau = Math.max(0, (ziel.n - caN) / J.blau.n);
   } else {
     kaliumTeil();
     // Blüte: reicht der Stickstoff aus Rot und Calcinit nicht, etwas Blau dazu (und Rot entsprechend weniger)
     for (let i = 0; i < 6 && ziel.n; i++) {
-      const fehlt = ziel.n - (r.calcinit * J.calcinit.n + r.rot * J.rot.n + r.blau * J.blau.n);
+      const fehlt = ziel.n - (caN + r.rot * J.rot.n + r.blau * J.blau.n);
       if (fehlt <= 0.5) break;
       r.blau += fehlt / J.blau.n;
       kaliumTeil();
@@ -111,8 +150,9 @@ export function berechneProLiter(ziel, wasser) {
   }
   // Magnesium: was Wasser und Hakaphos nicht bringen, kommt aus Bittersalz
   if (ziel.mg) {
-    const mg = w.mg + r.blau * J.blau.mg + r.rot * J.rot.mg;
-    r.bittersalz = Math.max(0, (ziel.mg - mg) / J.bittersalz.mg);
+    const mg = w.mg + caMg + r.blau * J.blau.mg + r.rot * J.rot.mg;
+    r.mgFehlt = Math.max(0, ziel.mg - mg);
+    if (mitBitter) r.bittersalz = r.mgFehlt / J.bittersalz.mg;
   }
   return r;
 }
@@ -125,11 +165,11 @@ export const BLUETEDAUER = {
 // Feste Bezeichnungen der Phasen (für die Grundwerte-Tabelle).
 export const PHASEN_NAMEN = {
   photo: {
-    w12: 'Wachstum W1–2', wachstum: 'Wachstum ab W3', uebergang: 'Wachstum Stretch',
+    w12: 'Wachstum: Vordüngung der Erde', wachstum: 'Wachstum danach', uebergang: 'Wachstum Stretch',
     bluete13: 'Blüte W1–3', hauptbluete: 'Hauptblüte', runter: 'Vorletzte Blütewoche', wasser: 'Letzte Blütewoche',
   },
   auto: {
-    w1: 'Wachstum W1', wachstum: 'Wachstum ab W2', bluete12: 'Blüte W1–2',
+    w1: 'Wachstum: Vordüngung der Erde', wachstum: 'Wachstum danach', bluete12: 'Blüte W1–2',
     hauptbluete: 'Hauptblüte', runter: 'Vorletzte Blütewoche', wasser: 'Letzte Blütewoche',
   },
 };
@@ -186,12 +226,15 @@ export function eckdaten(grow, heuteTag = null) {
   return { typ, start, u, s, b, L, uGeschaetzt, sGeschaetzt, bGeschaetzt, ernte: b + 7 * L };
 }
 
-function phasenRoh(e) {
+function phasenRoh(e, erde = ERDEN.unbekannt) {
   const { typ, u, s, b, L } = e;
+  const W = erde.wochen;
+  const wasserName = W === 1 ? 'Wachstum W1: nur Wasser' : `Wachstum W1–${W}: nur Wasser`;
+  const wasserHinweis = `${erde.name === ERDEN.unbekannt.name ? 'Die Erde' : erde.name} ist vorgedüngt. Nur Wasser mit pH 6,2–6,5.`;
   if (typ === 'photo') {
     return [
-      { key: 'w12', name: 'Wachstum W1–2: nur Wasser', von: u, bis: Math.min(u + 13, s - 1), ec: '–', hinweis: 'Lightmix ist vorgedüngt. Nur Wasser mit pH 6,2–6,5.' },
-      { key: 'wachstum', name: 'Wachstum ab W3', von: u + 14, bis: s - 1, ec: '1,2–1,4', hinweis: 'Bei jeder Gabe düngen.' },
+      { key: 'w12', name: wasserName, von: u, bis: Math.min(u + 7 * W - 1, s - 1), ec: '–', hinweis: wasserHinweis },
+      { key: 'wachstum', name: `Wachstum ab W${W + 1}`, von: u + 7 * W, bis: s - 1, ec: '1,2–1,4', hinweis: 'Bei jeder Gabe düngen.' },
       { key: 'uebergang', name: 'Wachstum Stretch (12/12 bis Blütenansätze)', von: s, bis: b - 1, ec: '1,3–1,5', hinweis: 'Von Blau auf Rot umstellen.' },
       { key: 'bluete13', name: 'Blüte W1–3', von: b, bis: b + 20, ec: '1,3–1,6', hinweis: 'Höchster Calcium-Bedarf.' },
       { key: 'hauptbluete', name: `Blüte W4–W${L - 2} (Hauptblüte)`, von: b + 21, bis: b + 7 * (L - 2) - 1, ec: '1,3–1,6', hinweis: 'MKP dazu.' },
@@ -200,8 +243,8 @@ function phasenRoh(e) {
     ];
   }
   return [
-    { key: 'w1', name: 'Wachstum W1: nur Wasser', von: u, bis: Math.min(u + 6, b - 1), ec: '–', hinweis: 'Lightmix ist vorgedüngt. Nur Wasser mit pH 6,2–6,5.' },
-    { key: 'wachstum', name: 'Wachstum ab W2', von: u + 7, bis: b - 1, ec: '1,0–1,2', hinweis: 'Bei jeder Gabe düngen.' },
+    { key: 'w1', name: wasserName, von: u, bis: Math.min(u + 7 * W - 1, b - 1), ec: '–', hinweis: wasserHinweis },
+    { key: 'wachstum', name: `Wachstum ab W${W + 1}`, von: u + 7 * W, bis: b - 1, ec: '1,0–1,2', hinweis: 'Bei jeder Gabe düngen.' },
     { key: 'bluete12', name: 'Blüte W1–2', von: b, bis: b + 13, ec: '1,2–1,5', hinweis: 'Von Blau auf Rot umstellen.' },
     { key: 'hauptbluete', name: `Blüte W3–W${L - 2} (Hauptblüte)`, von: b + 14, bis: b + 7 * (L - 2) - 1, ec: '1,4–1,6', hinweis: 'MKP dazu.' },
     { key: 'runter', name: `Blüte W${L - 1}: runterfahren`, von: b + 7 * (L - 2), bis: b + 7 * (L - 1) - 1, ec: '0,9–1,1', hinweis: 'Dosis etwa halbieren.' },
@@ -210,41 +253,76 @@ function phasenRoh(e) {
 }
 
 // Mengen pro Kanne (ganze ml) mit Startmenge in Prozent, dazu was in der Lösung landet.
-export function mengen(ziel, kanne, calcium, wasser, prozent = 100) {
+export function mengen(ziel, kanne, quelle, wasser, prozent = 100, mitBitter = true) {
   const w = wasserWirksam(wasser);
   const k = Number(kanne) || 5;
   const f = (Number(prozent) || 100) / 100;
-  const roh = berechneProLiter(ziel, wasser);
+  const q = quelleNormal(quelle);
+  const Q = CALCIUM_QUELLEN[q];
+  const roh = berechneProLiter(ziel, wasser, q, mitBitter);
   const kan = (x) => Math.round(x * k * f);
-  const proKanne = { blau: kan(roh.blau), rot: kan(roh.rot), mkp: kan(roh.mkp), calcinit: kan(roh.calcinit), bittersalz: kan(roh.bittersalz) };
-  const caBedarf = roh.calcinit * JE_ML.calcinit.ca; // mg/l Calcium, das zugegeben werden soll
-  proKanne.calmag = Math.round(caBedarf * k * f / CALMAG_CA_JE_ML);
-  const calmag = calcium === 'calmag';
-  proKanne.calcium = calmag ? proKanne.calmag : proKanne.calcinit;
+  const proKanne = { blau: kan(roh.blau), rot: kan(roh.rot), mkp: kan(roh.mkp), calcium: Q ? kan(roh.calcium) : 0, bittersalz: kan(roh.bittersalz) };
   // tatsächlich zugegeben je Liter (nach Rundung)
   const ist = (x) => x / k;
   const J = JE_ML;
-  const b = ist(proKanne.blau), r = ist(proKanne.rot), m = ist(proKanne.mkp), bs = ist(proKanne.bittersalz);
-  const c = calmag ? 0 : ist(proKanne.calcinit);
-  const cm = calmag ? ist(proKanne.calmag) : 0;
+  const b = ist(proKanne.blau), r = ist(proKanne.rot), m = ist(proKanne.mkp), bs = ist(proKanne.bittersalz), c = ist(proKanne.calcium);
   const loesung = {
-    n: Math.round(b * J.blau.n + r * J.rot.n + c * J.calcinit.n),
+    n: Math.round(b * J.blau.n + r * J.rot.n + (Q ? c * Q.n : 0)),
     p: Math.round(b * J.blau.p + r * J.rot.p + m * J.mkp.p),
     k: Math.round(b * J.blau.k + r * J.rot.k + m * J.mkp.k),
-    ca: Math.round(w.ca + c * J.calcinit.ca + cm * CALMAG_CA_JE_ML),
-    mg: Math.round(w.mg + b * J.blau.mg + r * J.rot.mg + bs * J.bittersalz.mg),
+    ca: Math.round(w.ca + (Q ? c * Q.ca : 0)),
+    mg: Math.round(w.mg + b * J.blau.mg + r * J.rot.mg + bs * J.bittersalz.mg + (Q ? c * Q.mg : 0)),
     ecErwartet: Math.round((w.ec + b * EC_JE_ML.blau + r * EC_JE_ML.rot + m * EC_JE_ML.mkp
-      + c * EC_JE_ML.calcinit + cm * EC_JE_ML.calmag + bs * EC_JE_ML.bittersalz) * 10) / 10,
-    istGabe: b + r + m + c + cm + bs > 0,
+      + (Q ? c * Q.ec : 0) + bs * EC_JE_ML.bittersalz) * 10) / 10,
+    istGabe: b + r + m + c + bs > 0,
+    // Magnesium unter dem Ziel und kein Bittersalz im Haus
+    mgKnapp: !mitBitter && roh.mgFehlt > 3,
   };
   const rund1 = (x) => Math.round(x * 10) / 10;
   return {
-    proLiter: { blau: rund1(b), rot: rund1(r), mkp: rund1(m), calcinit: rund1(ist(proKanne.calcinit)), calmag: rund1(ist(proKanne.calmag)), bittersalz: rund1(bs) },
+    proLiter: { blau: rund1(b), rot: rund1(r), mkp: rund1(m), calcium: rund1(c), bittersalz: rund1(bs) },
     proKanne,
-    calcium: calmag ? 'calmag' : 'calcinit',
+    calcium: q,
     loesung,
     prozent: Math.round(f * 100),
   };
+}
+
+// Tipp, was man sich für den nächsten Grow besorgen könnte
+export function duengerTipp(grundwerte, wasser) {
+  const v = vorrat(grundwerte);
+  const w = wasserWirksam(wasser);
+  const calmag = ['calmag_canna', 'calmag_biobizz', 'calmag_ghe'].some((k) => v[k]);
+  if (w.ca >= 80 && !v.bittersalz) return 'Dein Wasser bringt schon viel Calcium mit, aber wenig Magnesium. Am meisten bringt dir Bittersalz (Magnesiumsulfat, günstig in Drogerie oder Gartenmarkt). Calcium-Dünger brauchst du kaum.';
+  if (!v.bittersalz && !calmag) return 'Für den nächsten Grow: Bittersalz (Magnesiumsulfat) besorgen. Es ist günstig und die App ergänzt damit Magnesium genau dann, wenn dein Wasser zu wenig hat.';
+  if (!v.calcinit && calmag && !v.bittersalz) return 'Für den nächsten Grow: Calcinit und Bittersalz sind zusammen günstiger als CalMag und lassen sich genauer dosieren, weil Calcium und Magnesium getrennt kommen.';
+  if (v.calcinit && calmag && !v.bittersalz) return 'Wenn dein CalMag leer ist: statt neuem CalMag lieber Bittersalz kaufen. Mit Calcinit und Bittersalz dosiert die App Calcium und Magnesium getrennt und am genauesten.';
+  if (v.calcinit && !v.bittersalz && !calmag) return 'Für den nächsten Grow: Bittersalz dazukaufen. Calcinit bringt kein Magnesium mit, und dein Wasser allein reicht meist nicht.';
+  if (!v.calcinit && !calmag && w.ca < 60) return 'Für den nächsten Grow: Calcinit besorgen. Dein Wasser hat zu wenig Calcium für die Blüte.';
+  return '';
+}
+
+// Erden: wie lange die Vordüngung reicht (Wochen nur Wasser nach dem Umtopfen) und ob sie
+// eigentlich für Düngung ohne Flüssigdünger gedacht ist (organisch stark vorgedüngt).
+export const ERDEN = {
+  plagron_lightmix:  { name: 'Plagron Lightmix', wochen: 1 },
+  biobizz_lightmix:  { name: 'BioBizz Light-Mix', wochen: 2 },
+  canna_terra_pro:   { name: 'CANNA Terra Professional', wochen: 1 },
+  canna_terra_plus:  { name: 'CANNA Terra Professional Plus', wochen: 1 },
+  plagron_growmix:   { name: 'Plagron Growmix', wochen: 3 },
+  floragard_growmix: { name: 'Floragard Professional Growmix', wochen: 4 },
+  biobizz_allmix:    { name: 'BioBizz All-Mix', wochen: 4, organisch: true },
+  plagron_royalmix:  { name: 'Plagron Royalmix', wochen: 6, organisch: true },
+  sonnenerde_hanf:   { name: 'Sonnenerde Bio Hanferde', wochen: 6, organisch: true },
+  florganics_dope:   { name: 'Florganics Dope Soil', wochen: 6, organisch: true },
+  unbekannt:         { name: 'Andere / weiß nicht', wochen: 2 },
+};
+export function erdeVon(grow) { return ERDEN[grow && grow.erde] || ERDEN.unbekannt; }
+// Hinweis zur Erde für Heute und Plan
+export function erdeHinweis(grow) {
+  const e = erdeVon(grow);
+  if (e.organisch) return `${e.name} ist stark organisch vorgedüngt und eigentlich für Düngung ohne Mineralsalze gedacht. Für den Mineraldünger-Plan besser eine leicht vorgedüngte Erde nehmen. Bleibt es dabei: erst ab Woche ${e.wochen + 1} nach dem Umtopfen düngen, mit 50 % anfangen und den EC messen.`;
+  return '';
 }
 
 // Vollständiger Plan eines Grows.
@@ -252,7 +330,7 @@ export function plan(grow, grundwerte, wasser, heuteTag = null) {
   const e = eckdaten(grow, heuteTag);
   if (!e) return null;
   const gw = (grundwerte && grundwerte.ziele && grundwerte.ziele[e.typ]) || {};
-  const phasen = phasenRoh(e).map((p) => {
+  const phasen = phasenRoh(e, erdeVon(grow)).map((p) => {
     const erlaubt = zielFelder(e.typ, p.key);
     const werte = { ...STANDARD_ZIELE[e.typ][p.key] };
     for (const f of erlaubt) if (gw[p.key] && gw[p.key][f] !== undefined && gw[p.key][f] !== null) werte[f] = Number(gw[p.key][f]);
@@ -262,7 +340,7 @@ export function plan(grow, grundwerte, wasser, heuteTag = null) {
       vonIso: isoAus(p.von),
       bisIso: isoAus(p.bis),
       ziel: werte,
-      ...mengen(werte, grow.kanne, grow.calcium, wasser, grow.startProzent ?? 100),
+      ...mengen(werte, grow.kanne, calciumQuelle(grow, grundwerte), wasser, grow.startProzent ?? 100, vorrat(grundwerte).bittersalz),
     };
   });
   return { eckdaten: e, phasen };
