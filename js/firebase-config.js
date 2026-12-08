@@ -1,5 +1,5 @@
 export const firebaseConfig = {
-apiKey: "AIzaSyCO_l2d98JzvoTq03xCg59N0UrlRq2DcmE",
+  apiKey: "AIzaSyCO_l2d98JzvoTq03xCg59N0UrlRq2DcmE",
   authDomain: "duengeplaner.firebaseapp.com",
   projectId: "duengeplaner",
   storageBucket: "duengeplaner.firebasestorage.app",
