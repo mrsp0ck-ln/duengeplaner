@@ -8,21 +8,23 @@
 //   k  = Kalium, bestimmt Hakaphos Rot in der Blüte
 //   p  = Phosphor, bestimmt zusammen mit k die MKP-Menge (nur wenn > 0)
 //   ca = Calcium, bestimmt Calcinit bzw. CalMag (abzüglich Calcium im Wasser)
+//   n  in der Blüte = Mindestwert: fehlt Stickstoff (z. B. weil hartes Wasser kein Calcinit braucht), kommt etwas Blau dazu
+//   mg = Mindestwert Magnesium: liegt Wasser + Hakaphos darunter, kommt Bittersalz dazu
 export const STANDARD_ZIELE = {
   photo: {
     w12:         {},
-    wachstum:    { n: 100, ca: 80 },
-    uebergang:   { k: 80, ca: 100 },
-    bluete13:    { k: 100, ca: 100 },
-    hauptbluete: { k: 130, p: 50, ca: 80 },
+    wachstum:    { n: 100, ca: 80, mg: 25 },
+    uebergang:   { n: 70, k: 80, ca: 100, mg: 25 },
+    bluete13:    { n: 60, k: 100, ca: 100, mg: 25 },
+    hauptbluete: { n: 50, k: 130, p: 50, ca: 80, mg: 25 },
     runter:      { k: 45, ca: 60 },
     wasser:      {},
   },
   auto: {
     w1:          {},
-    wachstum:    { n: 90, ca: 80 },
-    bluete12:    { k: 60, ca: 90 },
-    hauptbluete: { k: 105, p: 40, ca: 80 },
+    wachstum:    { n: 90, ca: 80, mg: 25 },
+    bluete12:    { n: 60, k: 60, ca: 90, mg: 25 },
+    hauptbluete: { n: 45, k: 105, p: 40, ca: 80, mg: 25 },
     runter:      { k: 40, ca: 60 },
     wasser:      {},
   },
@@ -39,6 +41,7 @@ export const DUENGER = {
   rot:      { name: 'Hakaphos Rot 8-12-24(+4)', n: 8, p2o5: 12, k2o: 24, mgo: 4 },
   mkp:      { name: 'MKP 0-52-34', n: 0, p2o5: 52, k2o: 34, mgo: 0 },
   calcinit: { name: 'YaraLiva Calcinit 15,5 % N, 26 % CaO', n: 15.5, cao: 26 },
+  bittersalz: { name: 'Bittersalz (Magnesiumsulfat) 16 % MgO', mgo: 16 },
 };
 // mg Reinnährstoff je ml Stammlösung (100 g/L = 0,1 g Salz je ml = 100 mg)
 const P_AUS_P2O5 = 0.4364, K_AUS_K2O = 0.8301, MG_AUS_MGO = 0.6030, CA_AUS_CAO = 0.7147;
@@ -55,7 +58,7 @@ export const JE_ML = Object.fromEntries(Object.entries(DUENGER).map(([k, d]) => 
 // Canna CalMag: Hersteller nennt keine genauen Gehalte; Annahme ca. 58 mg Calcium je ml
 export const CALMAG_CA_JE_ML = 58;
 // grobe EC-Erhöhung je ml/L Stammlösung (mS/cm), nur als Anhaltspunkt
-export const EC_JE_ML = { blau: 0.10, rot: 0.10, mkp: 0.07, calcinit: 0.12, calmag: 0.3 };
+export const EC_JE_ML = { blau: 0.10, rot: 0.10, mkp: 0.07, calcinit: 0.12, calmag: 0.3, bittersalz: 0.08 };
 
 // Wird verwendet, solange keine eigenen Wasserwerte eingetragen sind.
 export const WASSER_ANNAHME = { ca: 40, mg: 8, ec: 0.5, kh: 7, ph: 7.5 };
@@ -74,20 +77,42 @@ export function wasserWirksam(wasser) {
 export function berechneProLiter(ziel, wasser) {
   const w = wasserWirksam(wasser);
   const J = JE_ML;
-  const r = { blau: 0, rot: 0, mkp: 0, calcinit: 0 };
+  const r = { blau: 0, rot: 0, mkp: 0, calcinit: 0, bittersalz: 0 };
   if (ziel.ca) r.calcinit = Math.max(0, (ziel.ca - w.ca) / J.calcinit.ca);
-  if (ziel.n) r.blau = Math.max(0, (ziel.n - r.calcinit * J.calcinit.n) / J.blau.n);
-  if (ziel.k) {
+  // Kalium und Phosphor aus Rot und MKP; was Blau schon mitbringt, wird abgezogen
+  const kaliumTeil = () => {
+    const k = Math.max(0, (ziel.k || 0) - r.blau * J.blau.k);
+    const p = Math.max(0, (ziel.p || 0) - r.blau * J.blau.p);
+    r.rot = 0; r.mkp = 0;
+    if (!ziel.k) return;
     if (ziel.p) {
       // zwei Gleichungen: K und P aus Rot und MKP
       const det = J.rot.k * J.mkp.p - J.mkp.k * J.rot.p;
-      r.rot = (ziel.k * J.mkp.p - J.mkp.k * ziel.p) / det;
-      r.mkp = (J.rot.k * ziel.p - ziel.k * J.rot.p) / det;
-      if (r.mkp < 0) { r.mkp = 0; r.rot = ziel.k / J.rot.k; }
-      if (r.rot < 0) { r.rot = 0; r.mkp = ziel.k / J.mkp.k; }
+      r.rot = (k * J.mkp.p - J.mkp.k * p) / det;
+      r.mkp = (J.rot.k * p - k * J.rot.p) / det;
+      if (r.mkp < 0) { r.mkp = 0; r.rot = k / J.rot.k; }
+      if (r.rot < 0) { r.rot = 0; r.mkp = k / J.mkp.k; }
     } else {
-      r.rot = ziel.k / J.rot.k;
+      r.rot = k / J.rot.k;
     }
+  };
+  if (ziel.n && !ziel.k) {
+    // Wachstum: Stickstoff kommt aus Blau
+    r.blau = Math.max(0, (ziel.n - r.calcinit * J.calcinit.n) / J.blau.n);
+  } else {
+    kaliumTeil();
+    // Blüte: reicht der Stickstoff aus Rot und Calcinit nicht, etwas Blau dazu (und Rot entsprechend weniger)
+    for (let i = 0; i < 6 && ziel.n; i++) {
+      const fehlt = ziel.n - (r.calcinit * J.calcinit.n + r.rot * J.rot.n + r.blau * J.blau.n);
+      if (fehlt <= 0.5) break;
+      r.blau += fehlt / J.blau.n;
+      kaliumTeil();
+    }
+  }
+  // Magnesium: was Wasser und Hakaphos nicht bringen, kommt aus Bittersalz
+  if (ziel.mg) {
+    const mg = w.mg + r.blau * J.blau.mg + r.rot * J.rot.mg;
+    r.bittersalz = Math.max(0, (ziel.mg - mg) / J.bittersalz.mg);
   }
   return r;
 }
@@ -191,7 +216,7 @@ export function mengen(ziel, kanne, calcium, wasser, prozent = 100) {
   const f = (Number(prozent) || 100) / 100;
   const roh = berechneProLiter(ziel, wasser);
   const kan = (x) => Math.round(x * k * f);
-  const proKanne = { blau: kan(roh.blau), rot: kan(roh.rot), mkp: kan(roh.mkp), calcinit: kan(roh.calcinit) };
+  const proKanne = { blau: kan(roh.blau), rot: kan(roh.rot), mkp: kan(roh.mkp), calcinit: kan(roh.calcinit), bittersalz: kan(roh.bittersalz) };
   const caBedarf = roh.calcinit * JE_ML.calcinit.ca; // mg/l Calcium, das zugegeben werden soll
   proKanne.calmag = Math.round(caBedarf * k * f / CALMAG_CA_JE_ML);
   const calmag = calcium === 'calmag';
@@ -199,7 +224,7 @@ export function mengen(ziel, kanne, calcium, wasser, prozent = 100) {
   // tatsächlich zugegeben je Liter (nach Rundung)
   const ist = (x) => x / k;
   const J = JE_ML;
-  const b = ist(proKanne.blau), r = ist(proKanne.rot), m = ist(proKanne.mkp);
+  const b = ist(proKanne.blau), r = ist(proKanne.rot), m = ist(proKanne.mkp), bs = ist(proKanne.bittersalz);
   const c = calmag ? 0 : ist(proKanne.calcinit);
   const cm = calmag ? ist(proKanne.calmag) : 0;
   const loesung = {
@@ -207,14 +232,14 @@ export function mengen(ziel, kanne, calcium, wasser, prozent = 100) {
     p: Math.round(b * J.blau.p + r * J.rot.p + m * J.mkp.p),
     k: Math.round(b * J.blau.k + r * J.rot.k + m * J.mkp.k),
     ca: Math.round(w.ca + c * J.calcinit.ca + cm * CALMAG_CA_JE_ML),
-    mg: Math.round(w.mg + b * J.blau.mg + r * J.rot.mg),
+    mg: Math.round(w.mg + b * J.blau.mg + r * J.rot.mg + bs * J.bittersalz.mg),
     ecErwartet: Math.round((w.ec + b * EC_JE_ML.blau + r * EC_JE_ML.rot + m * EC_JE_ML.mkp
-      + c * EC_JE_ML.calcinit + cm * EC_JE_ML.calmag) * 10) / 10,
-    istGabe: b + r + m + c + cm > 0,
+      + c * EC_JE_ML.calcinit + cm * EC_JE_ML.calmag + bs * EC_JE_ML.bittersalz) * 10) / 10,
+    istGabe: b + r + m + c + cm + bs > 0,
   };
   const rund1 = (x) => Math.round(x * 10) / 10;
   return {
-    proLiter: { blau: rund1(b), rot: rund1(r), mkp: rund1(m), calcinit: rund1(ist(proKanne.calcinit)), calmag: rund1(ist(proKanne.calmag)) },
+    proLiter: { blau: rund1(b), rot: rund1(r), mkp: rund1(m), calcinit: rund1(ist(proKanne.calcinit)), calmag: rund1(ist(proKanne.calmag)), bittersalz: rund1(bs) },
     proKanne,
     calcium: calmag ? 'calmag' : 'calcinit',
     loesung,

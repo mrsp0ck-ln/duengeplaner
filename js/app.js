@@ -425,11 +425,12 @@ function tabHeute(grow) {
         <div><div class="phase">${esc(ph.name)}</div><div class="woche">${esc(s.woche)}</div></div>
         <div class="klein">Ernte ca. ${P.datumDe(P.isoAus(e.ernte))}${e.bGeschaetzt ? ' (geschätzt)' : ''}<br>noch ${s.tageBisErnte} Tage</div>
       </div>
-      <div class="dosen">
+      <div class="dosen ${k.bittersalz ? 'fuenf' : ''}">
         ${dose('Hakaphos Blau', k.blau, pl.blau, 'blau')}
         ${dose('Hakaphos Rot', k.rot, pl.rot, 'rot')}
         ${dose('MKP', k.mkp, pl.mkp, 'mkp')}
         ${dose(caName(ph.calcium), k.calcium, ph.calcium === 'calmag' ? pl.calmag : pl.calcinit, 'ca')}
+        ${k.bittersalz ? dose('Bittersalz', k.bittersalz, pl.bittersalz, 'mg') : ''}
       </div>
       ${ph.loesung.istGabe ? `<div class="knopfreihe" style="margin-top:4px">${mengenWahl(grow)}</div>
       <p class="klein">Mehr bei hungrigen Pflanzen (untere Blätter werden früh hell), weniger bei braunen Blattspitzen.</p>` : ''}
@@ -465,6 +466,7 @@ function mischAnleitung(grow, ph) {
   const schritte = [];
   schritte.push(`${kanne} L Leitungswasser in die Kanne.`);
   if (salze.length) schritte.push(`${salze.join(', ')} dazugeben und umrühren.`);
+  if (k.bittersalz) schritte.push(`<b class="t-mg">${zahl(k.bittersalz)} ml Bittersalz</b> dazugeben und umrühren.`);
   if (k.calcium) schritte.push(`<b class="t-ca">${zahl(k.calcium)} ml ${ca}</b> dazugeben und umrühren.`);
   schritte.push(`EC und pH messen.${ph.loesung.istGabe ? ` Erwartet: EC ca. ${zahl(ph.loesung.ecErwartet)}.` : ''}${mw ? ` Zuletzt gemessen in dieser Woche: EC ${zahl(mw.ec) || '–'}, pH ${zahl(mw.ph) || '–'}.` : ''}`);
   schritte.push('Liegt der pH über 6,5, mit pH-Minus auf 6,2–6,5 senken, umrühren, nachmessen.');
@@ -535,6 +537,7 @@ function eintragKurz(e) {
   if (Number(e.rot)) teile.push(`Rot ${zahl(e.rot)} ml`);
   if (Number(e.mkp)) teile.push(`MKP ${zahl(e.mkp)} ml`);
   if (Number(e.calcium)) teile.push(`${caName(e.calciumQuelle)} ${zahl(e.calcium)} ml`);
+  if (Number(e.bittersalz)) teile.push(`Bittersalz ${zahl(e.bittersalz)} ml`);
   return teile.length ? teile.join(' · ') : 'nur Wasser';
 }
 
@@ -543,10 +546,13 @@ function planTabelle(grow, p, t, nurAktuell = false) {
   const ca = caName(grow.calcium);
   const e = p.eckdaten;
   const v = (x) => (x ? zahl(x) + ' ml' : '–');
+  const mitBitter = P.wochen(p).some((w) => w.proKanne.bittersalz > 0);
+  const sp = mitBitter ? 7 : 6;
+  const bitterZelle = (x) => (mitBitter ? `<td class="zahl c-mg">${v(x)}</td>` : '');
   const gaben = (von, bis) => z.eintraege
     .filter((x) => { const d = P.tagAus(x.datum); return x.art !== 'ereignis' && d >= von && d <= bis; })
     .sort((a, b2) => (a.datum || '').localeCompare(b2.datum || '') || (a.gespeichert || 0) - (b2.gespeichert || 0))
-    .map((x) => `<tr class="gabe"><td colspan="6">
+    .map((x) => `<tr class="gabe"><td colspan="${sp}">
         <span>↳ ${P.datumDe(x.datum).slice(0, 6)} gegossen: ${esc(eintragKurz(x))}${x.prozent && x.prozent !== 100 ? ` (${x.prozent} %)` : ''}</span>
         <button class="weg" data-aktion="gabe-weg" data-id="${esc(x.id)}" aria-label="Eintrag löschen" title="Eintrag löschen">✕</button>
       </td></tr>`).join('');
@@ -555,7 +561,7 @@ function planTabelle(grow, p, t, nurAktuell = false) {
     const mw = messwert(grow, name);
     let html = '';
     if (z.messOffen === name) {
-      html = `<tr class="messform"><td colspan="6"><form data-form="messen" id="messform" data-woche="${esc(name)}">
+      html = `<tr class="messform"><td colspan="${sp}"><form data-form="messen" id="messform" data-woche="${esc(name)}">
         <span class="klein">Gemessen ${esc(name)}:</span>
         <input name="ec" inputmode="decimal" placeholder="EC" value="${esc(zahl(mw && mw.ec))}">
         <input name="ph" inputmode="decimal" placeholder="pH" value="${esc(zahl(mw && mw.ph))}">
@@ -571,7 +577,7 @@ function planTabelle(grow, p, t, nurAktuell = false) {
   if (e.u > e.start && (!nurAktuell || t < e.u)) {
     zeilen += `<tr class="${t < e.u ? 'aktuell' : ''}">
       <td>Anzucht (Zwischentopf)<br><span class="klein">${kurz(P.isoAus(e.start))} – ${kurz(P.isoAus(e.u - 1))}${e.uGeschaetzt ? ' (offen)' : ''}</span><br>${knopf(e.start, e.u - 1, 'Anzucht')}</td>
-      <td class="zahl c-blau"><label class="haken" title="Beim Gießen in der Anzucht Blau mitgeben"><input type="checkbox" data-aktion="anzucht-blau" ${z.anzuchtBlau ? 'checked' : ''}>${zahl(anzuchtBlauMl(grow))} ml</label></td><td class="zahl c-rot">–</td><td class="zahl c-mkp">–</td><td class="zahl c-ca">–</td><td class="zahl">–</td></tr>`
+      <td class="zahl c-blau"><label class="haken" title="Beim Gießen in der Anzucht Blau mitgeben"><input type="checkbox" data-aktion="anzucht-blau" ${z.anzuchtBlau ? 'checked' : ''}>${zahl(anzuchtBlauMl(grow))} ml</label></td><td class="zahl c-rot">–</td><td class="zahl c-mkp">–</td><td class="zahl c-ca">–</td>${bitterZelle(0)}<td class="zahl">–</td></tr>`
       + messZeile('Anzucht') + gaben(e.start, e.u - 1);
   }
   zeilen += P.wochen(p).filter((w) => !nurAktuell || (t >= w.von && t <= w.bis)).map((w) => {
@@ -580,7 +586,7 @@ function planTabelle(grow, p, t, nurAktuell = false) {
     return `<tr class="${aktuell ? 'aktuell' : ''}">
       <td>${esc(w.name)}<br><span class="klein">${kurz(w.vonIso)} – ${kurz(w.bisIso)}${tage < 7 ? ` (${tage} Tag${tage === 1 ? '' : 'e'})` : ''}</span><br>${knopf(w.von, w.bis, w.name)}</td>
       <td class="zahl c-blau">${v(w.proKanne.blau)}</td><td class="zahl c-rot">${v(w.proKanne.rot)}</td>
-      <td class="zahl c-mkp">${v(w.proKanne.mkp)}</td><td class="zahl c-ca">${v(w.proKanne.calcium)}</td>
+      <td class="zahl c-mkp">${v(w.proKanne.mkp)}</td><td class="zahl c-ca">${v(w.proKanne.calcium)}</td>${bitterZelle(w.proKanne.bittersalz)}
       <td class="zahl">${w.phase.loesung.istGabe ? zahl(w.phase.loesung.ecErwartet) : '–'}</td></tr>` + messZeile(w.name) + gaben(w.von, w.bis);
   }).join('');
   if (!nurAktuell) {
@@ -588,13 +594,13 @@ function planTabelle(grow, p, t, nurAktuell = false) {
     const bereiche = [[e.start, e.u - 1], ...P.wochen(p).map((w) => [w.von, w.bis])];
     const rest = z.eintraege.filter((x) => x.art !== 'ereignis' && !bereiche.some(([a2, b2]) => { const d = P.tagAus(x.datum); return d >= a2 && d <= b2; }));
     if (rest.length) {
-      zeilen += `<tr><td colspan="6" class="klein"><b>Weitere Einträge</b> (außerhalb der jetzigen Wochen)</td></tr>` + rest.map((x) => `<tr class="gabe"><td colspan="6">
+      zeilen += `<tr><td colspan="${sp}" class="klein"><b>Weitere Einträge</b> (außerhalb der jetzigen Wochen)</td></tr>` + rest.map((x) => `<tr class="gabe"><td colspan="${sp}">
         <span>↳ ${P.datumDe(x.datum).slice(0, 6)} gegossen: ${esc(eintragKurz(x))}</span>
         <button class="weg" data-aktion="gabe-weg" data-id="${esc(x.id)}" aria-label="Eintrag löschen">✕</button></td></tr>`).join('');
     }
   }
-  return `<div class="tabelle-huelle"><table class="plan">
-      <thead><tr><th>Woche</th><th class="zahl c-blau">Blau</th><th class="zahl c-rot">Rot</th><th class="zahl c-mkp">MKP</th><th class="zahl c-ca">${ca}</th><th class="zahl">EC ca.</th></tr></thead>
+  return `<div class="tabelle-huelle"><table class="plan ${mitBitter ? 'sieben' : ''}">
+      <thead><tr><th>Woche</th><th class="zahl c-blau">Blau</th><th class="zahl c-rot">Rot</th><th class="zahl c-mkp">MKP</th><th class="zahl c-ca">${mitBitter ? ca.replace('Calcinit', 'Calci-<br>nit').replace('CalMag', 'Cal-<br>Mag') : ca}</th>${mitBitter ? '<th class="zahl c-mg">Bitter-<br>salz</th>' : ''}<th class="zahl">EC ca.</th></tr></thead>
       <tbody>${zeilen}</tbody></table></div>`;
 }
 
@@ -618,7 +624,7 @@ function tabPlan(grow) {
   const e = p.eckdaten;
   return wasserHinweis() + `<div class="karte">
     <div class="status-kopf"><h1>Düngeplan</h1>${mengenWahl(grow)}</div>
-    <p class="klein">Mengen in ml Stammlösung (100 g/L) je Kanne mit ${kanne} L, berechnet aus den Nährstoffzielen. „Gießen“ trägt die Gabe ins Protokoll ein: in der aktuellen Woche mit heutigem Datum, sonst mit dem ersten Tag der Woche. In der Anzucht gibt es Blau nur bei Bedarf: Haken setzen, dann wird beim Gießen Blau mit eingetragen.</p>
+    <p class="klein">Mengen in ml Stammlösung (100 g/L) je Kanne mit ${kanne} L, berechnet aus den Nährstoffzielen. „Gießen“ trägt die Gabe ins Protokoll ein: in der aktuellen Woche mit heutigem Datum, sonst mit dem ersten Tag der Woche. In der Anzucht gibt es Blau nur bei Bedarf: Haken setzen, dann wird beim Gießen Blau mit eingetragen. Die Spalte Bittersalz erscheint nur, wenn dein Wasser zu wenig Magnesium hat.</p>
     ${planTabelle(grow, p, t)}
     ${e.uGeschaetzt || e.sGeschaetzt || e.bGeschaetzt ? `<p class="klein">Vorschau mit angenommenen Tagen: ${[e.uGeschaetzt ? 'Umtopfen frühestens morgen' : '', e.sGeschaetzt ? '12/12 vier Wochen nach dem Umtopfen' : '', e.bGeschaetzt ? (e.typ === 'photo' ? 'Blütenansätze 10 Tage nach 12/12' : 'Blütenansätze 2 Wochen nach dem Umtopfen') : ''].filter(Boolean).join(', ')}. Sobald du die echten Tage unter Heute meldest, rückt der Plan an die richtige Stelle.</p>` : ''}
   </div>`;
@@ -635,10 +641,10 @@ function giessen(grow, datum) {
   if (v.phase === 'Anzucht' && z.anzuchtBlau) v.blau = anzuchtBlauMl(grow);
   z.store.saveEintrag(grow.id, {
     datum, phase: v.phase,
-    blau: v.blau, rot: v.rot, mkp: v.mkp, calcium: v.calcium,
+    blau: v.blau, rot: v.rot, mkp: v.mkp, calcium: v.calcium, bittersalz: v.bittersalz || 0,
     calciumQuelle: grow.calcium === 'calmag' ? 'calmag' : 'calcinit',
     prozent: Number(grow.startProzent ?? 100),
-    nurWasser: !(v.blau || v.rot || v.mkp || v.calcium),
+    nurWasser: !(v.blau || v.rot || v.mkp || v.calcium || v.bittersalz),
     gespeichert: Date.now(),
   });
 }
@@ -648,7 +654,7 @@ function vorschlag(grow, datum) {
   const t = P.tagAus(heute());
   const p = P.plan(grow, z.grundwerte, z.wasser, t);
   const d = P.tagAus(datum);
-  const leer = (phase) => ({ blau: 0, rot: 0, mkp: 0, calcium: 0, phase });
+  const leer = (phase) => ({ blau: 0, rot: 0, mkp: 0, calcium: 0, bittersalz: 0, phase });
   if (!p || d === null) return leer('');
   if (d < p.eckdaten.u) return leer('Anzucht');
   const w = P.wochen(p).find((x) => d >= x.von && d <= x.bis);
@@ -669,7 +675,7 @@ function tabProtokoll(grow) {
       <div><label>Woche</label><div style="padding:10px 0">${esc(b.phase || '')}</div></div>
     </div>
     <div class="raster">
-      ${f('blau', 'Blau (ml)', b.blau)}${f('rot', 'Rot (ml)', b.rot)}${f('mkp', 'MKP (ml)', b.mkp)}${f('calcium', caName(b.calciumQuelle || grow.calcium) + ' (ml)', b.calcium)}
+      ${f('blau', 'Blau (ml)', b.blau)}${f('rot', 'Rot (ml)', b.rot)}${f('mkp', 'MKP (ml)', b.mkp)}${f('calcium', caName(b.calciumQuelle || grow.calcium) + ' (ml)', b.calcium)}${f('bittersalz', 'Bittersalz (ml)', b.bittersalz)}
     </div>
     <div class="raster">
       ${f('liter', 'Gegossen (L)', b.liter)}${f('ecLoesung', 'EC Gießlösung', b.ecLoesung)}${f('phLoesung', 'pH Gießlösung', b.phLoesung)}
@@ -943,7 +949,7 @@ function tabAnleitung() {
     <ul>
       <li>Küchenwaage, am besten auf 1 g genau</li>
       <li>Messbecher mit 1-Liter-Marke, Trichter</li>
-      <li>einen Kanister je Salz, beschriftet (Blau, Rot, MKP, Calcinit), am besten undurchsichtig</li>
+      <li>einen Kanister je Salz, beschriftet (Blau, Rot, MKP, Calcinit, ggf. Bittersalz), am besten undurchsichtig</li>
       <li>Pipette oder Spritzen (10 bzw. 20 ml), je Salz eine eigene</li>
       <li>Handschuhe und Schutzbrille</li>
     </ul>
@@ -958,7 +964,8 @@ function tabAnleitung() {
     <h2>Wichtig</h2>
     <ul>
       <li><b class="t-ca">Calcinit immer allein</b> ansetzen und aufbewahren. Laut Etikett verträgt es sich im Konzentrat nur mit Düngern ohne Phosphat und Sulfat. Mit Hakaphos oder MKP zusammen fällt ein weißer Niederschlag aus, und beides ist für die Pflanze verloren.</li>
-      <li>In der Gießkanne nacheinander zugeben: erst Hakaphos und MKP, umrühren, dann Calcinit oder CalMag, umrühren. Verdünnt vertragen sie sich.</li>
+      <li><b class="t-mg">Bittersalz</b> (Magnesiumsulfat) brauchst du nur, wenn die App es im Plan anzeigt, also wenn dein Wasser wenig Magnesium hat. Es gibt es günstig in Drogerie, Apotheke oder Gartenmarkt. Auch Bittersalz nie mit Calcinit zusammen ansetzen, sonst bildet sich Gips.</li>
+      <li>In der Gießkanne nacheinander zugeben: erst Hakaphos und MKP, umrühren, dann Bittersalz, umrühren, zuletzt Calcinit oder CalMag, umrühren. Verdünnt vertragen sie sich.</li>
       <li>CalMag ist schon flüssig und wird direkt abgemessen, dafür brauchst du keine Stammlösung.</li>
       <li>Vor jedem Abmessen den Kanister kurz schütteln.</li>
       <li>Kühl, dunkel und verschlossen lagern. Bilden sich bei Kälte Kristalle, leicht anwärmen und schütteln. Wird eine Lösung trüb, flockig oder grünlich, neu ansetzen.</li>
@@ -980,23 +987,23 @@ function tabGrundwerte() {
       const zelle = (f) => felder.includes(f)
         ? `<td><input name="${typ}.${k}.${f}" inputmode="decimal" value="${esc(zahl(eig[f] ?? std[f]))}"></td>`
         : '<td class="zahl klein">–</td>';
-      return `<tr><td>${P.PHASEN_NAMEN[typ][k]}</td>${zelle('n')}${zelle('k')}${zelle('p')}${zelle('ca')}</tr>`;
+      return `<tr><td>${P.PHASEN_NAMEN[typ][k]}</td>${zelle('n')}${zelle('k')}${zelle('p')}${zelle('ca')}${zelle('mg')}</tr>`;
     }).join('');
     return `<h2>${titel}</h2><div class="tabelle-huelle"><table>
-      <thead><tr><th>Phase</th><th>N mg/l</th><th>K mg/l</th><th>P mg/l</th><th>Ca mg/l</th></tr></thead>
+      <thead><tr><th>Phase</th><th>N mg/l</th><th>K mg/l</th><th>P mg/l</th><th>Ca mg/l</th><th>Mg mg/l</th></tr></thead>
       <tbody>${zeilen}</tbody></table></div>`;
   };
   const d = P.DUENGER;
   return `<form class="karte" data-form="grundwerte" id="grundwerteform">
     <h1>Nährstoffziele</h1>
-    <p class="klein">So viel soll in der fertigen Gießlösung stehen (mg pro Liter). Die App rechnet daraus die ml Stammlösung: im Wachstum Hakaphos Blau aus dem Stickstoff, in der Blüte Hakaphos Rot aus dem Kalium, MKP aus dem Phosphor, Calcinit bzw. CalMag aus dem Calcium abzüglich deines Leitungswassers. Gilt für alle deine Grows.</p>
+    <p class="klein">So viel soll in der fertigen Gießlösung stehen (mg pro Liter). Die App rechnet daraus die ml Stammlösung: im Wachstum Hakaphos Blau aus dem Stickstoff, in der Blüte Hakaphos Rot aus dem Kalium, MKP aus dem Phosphor, Calcinit bzw. CalMag aus dem Calcium abzüglich deines Leitungswassers. Stickstoff in der Blüte und Magnesium sind Mindestwerte: Fehlt etwas, gibt die App etwas Blau bzw. Bittersalz dazu. Gilt für alle deine Grows. Du musst hier nichts ändern, die Standardwerte passen für die meisten.</p>
     ${tabelle('photo', 'Photoperiode')}
     ${tabelle('auto', 'Autoflower')}
     <div class="knopfreihe"><button type="submit">Speichern</button><button type="button" class="zweit" data-aktion="standard">Standard wiederherstellen</button></div>
   </form>
   <div class="karte"><h2 style="margin-top:0">Gerechnet wird mit</h2>
     <ul class="klein">
-      <li>${d.blau.name}</li><li>${d.rot.name}</li><li>${d.mkp.name}</li><li>${d.calcinit.name}</li>
+      <li>${d.blau.name}</li><li>${d.rot.name}</li><li>${d.mkp.name}</li><li>${d.calcinit.name}</li><li>${d.bittersalz.name} (nur wenn dein Wasser zu wenig Magnesium hat)</li>
       <li>Canna CalMag: ca. ${P.CALMAG_CA_JE_ML} mg Calcium je ml (der Hersteller nennt keinen genauen Wert)</li>
       <li>Stammlösungen mit 100 g Salz auf 1 L, also 1 ml = 0,1 g</li>
     </ul>
@@ -1156,6 +1163,7 @@ appEl.addEventListener('submit', async (ev) => {
       rot: nurWasser ? 0 : (zahlAus(fd.get('rot')) || 0),
       mkp: nurWasser ? 0 : (zahlAus(fd.get('mkp')) || 0),
       calcium: nurWasser ? 0 : (zahlAus(fd.get('calcium')) || 0),
+      bittersalz: nurWasser ? 0 : (zahlAus(fd.get('bittersalz')) || 0),
       calciumQuelle: grow.calcium === 'calmag' ? 'calmag' : 'calcinit',
       liter: zahlAus(fd.get('liter')),
       ecLoesung: zahlAus(fd.get('ecLoesung')),
