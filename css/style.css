@@ -231,3 +231,7 @@ button.mini.voll, tr.messform button.mini { background: var(--gruen) !important;
 :root[data-ansicht=dunkel] button.mini.voll, :root[data-ansicht=dunkel] tr.messform button.mini { color: #0f2414 !important; }
 :root[data-ansicht=dunkel] button.mini:not(.voll):not(.zweit-mini) { background: #24432b; color: #b8ecc0 !important; }
 :root[data-ansicht=dunkel] tr.aktuell button.mini:not(.zweit-mini) { background: var(--gruen); color: #0f2414 !important; }
+.trenner { display: flex; align-items: center; gap: 10px; margin: 18px 0 10px; color: var(--grau); font-size: 13px; }
+.trenner::before, .trenner::after { content: ""; flex: 1; height: 1px; background: var(--linie); }
+button.breit { width: 100%; }
+.kopf-nav[hidden] { display: none; }
