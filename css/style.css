@@ -238,3 +238,17 @@ button.breit { width: 100%; }
 /* Einstellungs-Reiter brechen auf schmalen Bildschirmen um statt zu überlaufen */
 .tabs { flex-wrap: wrap; overflow-x: visible; }
 @media (max-width: 480px) { .tabs button { padding-left: 8px; padding-right: 8px; } }
+
+/* Bittersalz (Magnesium): grün */
+:root { --c-mg: #2e7d4f; --t-mg: #e6f4ea; --s-mg: #c9e8d3; }
+:root[data-ansicht=dunkel] { --c-mg: #7fd6a0; --t-mg: #1a2e22; --s-mg: #24432f; }
+th.c-mg, td.c-mg { background: var(--t-mg); color: var(--c-mg); }
+td.c-mg { font-weight: 600; }
+tr.aktuell td.c-mg { background: var(--s-mg); }
+.dose.mg { background: var(--t-mg); } .dose.mg .wert { color: var(--c-mg); }
+.t-mg { color: var(--c-mg); }
+.dosen.fuenf { grid-template-columns: repeat(5, 1fr); }
+@media (max-width: 520px) { .dosen.fuenf { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 520px) { table.plan.sieben th, table.plan.sieben td { padding-left: 3px; padding-right: 3px; } table.plan.sieben td.zahl { font-size: 0.85em; } }
+@media (max-width: 520px) { table.plan.sieben .knoepfe { flex-wrap: wrap; } }
+@media (max-width: 520px) { table.plan.sieben td:first-child { font-size: 12.5px; } table.plan.sieben th, table.plan.sieben td { padding-left: 2px; padding-right: 2px; } }
