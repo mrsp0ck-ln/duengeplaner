@@ -9,22 +9,22 @@
 //   p  = Phosphor, bestimmt zusammen mit k die MKP-Menge (nur wenn > 0)
 //   ca = Calcium, bestimmt Calcinit bzw. CalMag (abzüglich Calcium im Wasser)
 //   n  in der Blüte = Mindestwert: fehlt Stickstoff (z. B. weil hartes Wasser kein Calcinit braucht), kommt etwas Blau dazu
-//   mg = Mindestwert Magnesium: liegt Wasser + Hakaphos darunter, kommt Bittersalz dazu
+//   mg = Mindestwert Magnesium; zusätzlich mindestens 1/3 des Calciums in der Lösung (Ca:Mg höchstens 3:1)
 export const STANDARD_ZIELE = {
   photo: {
     w12:         {},
-    wachstum:    { n: 100, ca: 80, mg: 25 },
-    uebergang:   { n: 70, k: 80, ca: 100, mg: 25 },
-    bluete13:    { n: 60, k: 100, ca: 100, mg: 25 },
-    hauptbluete: { n: 50, k: 130, p: 50, ca: 80, mg: 25 },
+    wachstum:    { n: 100, ca: 80, mg: 35 },
+    uebergang:   { n: 70, k: 80, ca: 100, mg: 35 },
+    bluete13:    { n: 60, k: 100, ca: 100, mg: 35 },
+    hauptbluete: { n: 50, k: 130, p: 50, ca: 80, mg: 35 },
     runter:      { k: 45, ca: 60 },
     wasser:      {},
   },
   auto: {
     w1:          {},
-    wachstum:    { n: 90, ca: 80, mg: 25 },
-    bluete12:    { n: 60, k: 60, ca: 90, mg: 25 },
-    hauptbluete: { n: 45, k: 105, p: 40, ca: 80, mg: 25 },
+    wachstum:    { n: 90, ca: 80, mg: 35 },
+    bluete12:    { n: 60, k: 60, ca: 90, mg: 35 },
+    hauptbluete: { n: 45, k: 105, p: 40, ca: 80, mg: 35 },
     runter:      { k: 40, ca: 60 },
     wasser:      {},
   },
@@ -60,6 +60,10 @@ export const JE_ML = Object.fromEntries(Object.entries(DUENGER).map(([k, d]) => 
 export const CALMAG_CA_JE_ML = 61;
 export const CALMAG_MG_JE_ML = 18;
 export const CALMAG_N_JE_ML = 74;
+
+// Calcium zu Magnesium höchstens 3 : 1, Magnesium höchstens 70 mg/l
+export const CA_JE_MG = 3;
+export const MG_HOECHSTENS = 70;
 
 // Mögliche Calcium-Quellen, Gehalte in mg je ml (Calcinit: je ml Stammlösung 100 g/L)
 //   BioBizz CalMag: 4,2 % CaO, 1,7 % MgO, ohne Stickstoff, 1 L ca. 1,18 kg
@@ -151,7 +155,12 @@ export function berechneProLiter(ziel, wasser, quelle = 'calcinit', mitBitter = 
   // Magnesium: was Wasser und Hakaphos nicht bringen, kommt aus Bittersalz
   if (ziel.mg) {
     const mg = w.mg + caMg + r.blau * J.blau.mg + r.rot * J.rot.mg;
-    r.mgFehlt = Math.max(0, ziel.mg - mg);
+    // Magnesium richtet sich auch nach dem Calcium: höchstens 3 Teile Ca auf 1 Teil Mg,
+    // aber nie unter dem Mindestwert und nie über 70 mg/l (darüber in Versuchen weniger Ertrag)
+    const caLoesung = Math.max(w.ca, ziel.ca || 0);
+    const mgZiel = Math.min(MG_HOECHSTENS, Math.max(ziel.mg, caLoesung / CA_JE_MG));
+    r.mgZiel = mgZiel;
+    r.mgFehlt = Math.max(0, mgZiel - mg);
     if (mitBitter) r.bittersalz = r.mgFehlt / J.bittersalz.mg;
   }
   return r;
@@ -165,12 +174,12 @@ export const BLUETEDAUER = {
 // Feste Bezeichnungen der Phasen (für die Grundwerte-Tabelle).
 export const PHASEN_NAMEN = {
   photo: {
-    w12: 'Wachstum: Vordüngung der Erde', wachstum: 'Wachstum danach', uebergang: 'Wachstum Stretch',
-    bluete13: 'Blüte W1–3', hauptbluete: 'Hauptblüte', runter: 'Vorletzte Blütewoche', wasser: 'Letzte Blütewoche',
+    w12: 'Vegetative Phase, Erde noch vorgedüngt (nur Wasser)', wachstum: 'Vegetative Phase', uebergang: 'Vorblüte / Stretch',
+    bluete13: 'Blütephase W1–3', hauptbluete: 'Blütephase: Hauptblüte (ab W4)', runter: 'Blütephase: vorletzte Woche (runterfahren)', wasser: 'Blütephase: letzte Woche (nur Wasser)',
   },
   auto: {
-    w1: 'Wachstum: Vordüngung der Erde', wachstum: 'Wachstum danach', bluete12: 'Blüte W1–2',
-    hauptbluete: 'Hauptblüte', runter: 'Vorletzte Blütewoche', wasser: 'Letzte Blütewoche',
+    w1: 'Vegetative Phase, Erde noch vorgedüngt (nur Wasser)', wachstum: 'Vegetative Phase', bluete12: 'Blütephase W1–2',
+    hauptbluete: 'Blütephase: Hauptblüte (ab W3)', runter: 'Blütephase: vorletzte Woche (runterfahren)', wasser: 'Blütephase: letzte Woche (nur Wasser)',
   },
 };
 
@@ -229,26 +238,26 @@ export function eckdaten(grow, heuteTag = null) {
 function phasenRoh(e, erde = ERDEN.unbekannt) {
   const { typ, u, s, b, L } = e;
   const W = erde.wochen;
-  const wasserName = W === 1 ? 'Wachstum W1: nur Wasser' : `Wachstum W1–${W}: nur Wasser`;
+  const wasserName = W === 1 ? 'Vegetative Phase W1: nur Wasser' : `Vegetative Phase W1–${W}: nur Wasser`;
   const wasserHinweis = `${erde.name === ERDEN.unbekannt.name ? 'Die Erde' : erde.name} ist vorgedüngt. Nur Wasser mit pH 6,2–6,5.`;
   if (typ === 'photo') {
     return [
       { key: 'w12', name: wasserName, von: u, bis: Math.min(u + 7 * W - 1, s - 1), ec: '–', hinweis: wasserHinweis },
-      { key: 'wachstum', name: `Wachstum ab W${W + 1}`, von: u + 7 * W, bis: s - 1, ec: '1,2–1,4', hinweis: 'Bei jeder Gabe düngen.' },
-      { key: 'uebergang', name: 'Wachstum Stretch (12/12 bis Blütenansätze)', von: s, bis: b - 1, ec: '1,3–1,5', hinweis: 'Von Blau auf Rot umstellen.' },
-      { key: 'bluete13', name: 'Blüte W1–3', von: b, bis: b + 20, ec: '1,3–1,6', hinweis: 'Höchster Calcium-Bedarf.' },
-      { key: 'hauptbluete', name: `Blüte W4–W${L - 2} (Hauptblüte)`, von: b + 21, bis: b + 7 * (L - 2) - 1, ec: '1,3–1,6', hinweis: 'MKP dazu.' },
-      { key: 'runter', name: `Blüte W${L - 1}: runterfahren`, von: b + 7 * (L - 2), bis: b + 7 * (L - 1) - 1, ec: '0,9–1,1', hinweis: 'Dosis etwa halbieren.' },
-      { key: 'wasser', name: `Blüte W${L}: nur Wasser`, von: b + 7 * (L - 1), bis: b + 7 * L - 1, ec: '–', hinweis: 'Nur Wasser mit pH 6,2–6,5.' },
+      { key: 'wachstum', name: `Vegetative Phase ab W${W + 1}`, von: u + 7 * W, bis: s - 1, ec: '1,2–1,4', hinweis: 'Bei jeder Gabe düngen.' },
+      { key: 'uebergang', name: 'Vorblüte / Stretch (12/12 bis erste Blütenansätze)', von: s, bis: b - 1, ec: '1,3–1,5', hinweis: 'Von Blau auf Rot umstellen.' },
+      { key: 'bluete13', name: 'Blütephase W1–3', von: b, bis: b + 20, ec: '1,3–1,6', hinweis: 'Die Blüten werden angelegt.' },
+      { key: 'hauptbluete', name: `Blütephase W4–W${L - 2} (Hauptblüte)`, von: b + 21, bis: b + 7 * (L - 2) - 1, ec: '1,3–1,6', hinweis: 'MKP dazu.' },
+      { key: 'runter', name: `Blütephase W${L - 1}: runterfahren`, von: b + 7 * (L - 2), bis: b + 7 * (L - 1) - 1, ec: '0,9–1,1', hinweis: 'Dosis etwa halbieren.' },
+      { key: 'wasser', name: `Blütephase W${L}: nur Wasser`, von: b + 7 * (L - 1), bis: b + 7 * L - 1, ec: '–', hinweis: 'Nur Wasser mit pH 6,2–6,5.' },
     ];
   }
   return [
     { key: 'w1', name: wasserName, von: u, bis: Math.min(u + 7 * W - 1, b - 1), ec: '–', hinweis: wasserHinweis },
-    { key: 'wachstum', name: `Wachstum ab W${W + 1}`, von: u + 7 * W, bis: b - 1, ec: '1,0–1,2', hinweis: 'Bei jeder Gabe düngen.' },
-    { key: 'bluete12', name: 'Blüte W1–2', von: b, bis: b + 13, ec: '1,2–1,5', hinweis: 'Von Blau auf Rot umstellen.' },
-    { key: 'hauptbluete', name: `Blüte W3–W${L - 2} (Hauptblüte)`, von: b + 14, bis: b + 7 * (L - 2) - 1, ec: '1,4–1,6', hinweis: 'MKP dazu.' },
-    { key: 'runter', name: `Blüte W${L - 1}: runterfahren`, von: b + 7 * (L - 2), bis: b + 7 * (L - 1) - 1, ec: '0,9–1,1', hinweis: 'Dosis etwa halbieren.' },
-    { key: 'wasser', name: `Blüte W${L}: nur Wasser`, von: b + 7 * (L - 1), bis: b + 7 * L - 1, ec: '–', hinweis: 'Nur Wasser mit pH 6,2–6,5.' },
+    { key: 'wachstum', name: `Vegetative Phase ab W${W + 1}`, von: u + 7 * W, bis: b - 1, ec: '1,0–1,2', hinweis: 'Bei jeder Gabe düngen.' },
+    { key: 'bluete12', name: 'Blütephase W1–2', von: b, bis: b + 13, ec: '1,2–1,5', hinweis: 'Von Blau auf Rot umstellen.' },
+    { key: 'hauptbluete', name: `Blütephase W3–W${L - 2} (Hauptblüte)`, von: b + 14, bis: b + 7 * (L - 2) - 1, ec: '1,4–1,6', hinweis: 'MKP dazu.' },
+    { key: 'runter', name: `Blütephase W${L - 1}: runterfahren`, von: b + 7 * (L - 2), bis: b + 7 * (L - 1) - 1, ec: '0,9–1,1', hinweis: 'Dosis etwa halbieren.' },
+    { key: 'wasser', name: `Blütephase W${L}: nur Wasser`, von: b + 7 * (L - 1), bis: b + 7 * L - 1, ec: '–', hinweis: 'Nur Wasser mit pH 6,2–6,5.' },
   ];
 }
 
@@ -357,10 +366,10 @@ export function status(grow, grundwerte, iso, wasser) {
   const phase = aktiv.find((x) => t >= x.von && t <= x.bis);
   if (!phase) return { zustand: 'ernte', plan: p };
   let woche;
-  if (e.typ === 'photo' && t < e.s) woche = `Wachstum Woche ${Math.floor((t - e.u) / 7) + 1}`;
-  else if (e.typ === 'photo' && t < e.b) woche = `Wachstum Stretch Woche ${Math.floor((t - e.s) / 7) + 1}, Tag ${t - e.s + 1} nach 12/12`;
-  else if (e.typ === 'auto' && t < e.b) woche = `Wachstum Woche ${Math.floor((t - e.u) / 7) + 1}`;
-  else woche = `Blüte Woche ${Math.floor((t - e.b) / 7) + 1} von ${e.L}`;
+  if (e.typ === 'photo' && t < e.s) woche = `Vegetative Phase Woche ${Math.floor((t - e.u) / 7) + 1}`;
+  else if (e.typ === 'photo' && t < e.b) woche = `Vorblüte / Stretch Woche ${Math.floor((t - e.s) / 7) + 1}, Tag ${t - e.s + 1} nach 12/12`;
+  else if (e.typ === 'auto' && t < e.b) woche = `Vegetative Phase Woche ${Math.floor((t - e.u) / 7) + 1}`;
+  else woche = `Blütephase Woche ${Math.floor((t - e.b) / 7) + 1} von ${e.L}`;
   return {
     zustand: 'laeuft',
     plan: p,
@@ -369,6 +378,17 @@ export function status(grow, grundwerte, iso, wasser) {
     tagSeitUmtopf: t - e.u + 1,
     tageBisErnte: e.ernte - t,
   };
+}
+
+// Anzeigename einer Wochenzeile. Intern bleiben die alten Namen ("Wachstum W3", "Anzucht"),
+// weil gespeicherte Messwerte, Lichtpläne und Protokolleinträge daran hängen.
+export function anzeige(name) {
+  if (!name) return '';
+  if (name === 'Anzucht') return 'Sämling / Steckling';
+  return String(name)
+    .replace(/^Wachstum Stretch W(\d+)/, 'Vorblüte / Stretch W$1')
+    .replace(/^Wachstum W(\d+)/, 'Vegetativ W$1')
+    .replace(/^Blüte W(\d+)/, 'Blüte W$1');
 }
 
 // Plan als eine Zeile pro Woche. Wachstum zählt ab dem Umtopfen, der Übergang ab 12/12,

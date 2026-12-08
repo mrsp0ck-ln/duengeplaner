@@ -307,7 +307,7 @@ const fehlertext = (e) => {
 };
 
 // Stand dieser Version, wird bei jedem Update angepasst
-const STAND = '08.12.2026, 21:21';
+const STAND = '08.12.2026, 22:36';
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
 const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Dünger'], ['konto', 'Konto']];
 const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);
@@ -335,7 +335,10 @@ function renderHaupt() {
 
   // Anleitung: eigene Seite, kein Teil der Einstellungen
   if (z.tab === 'anleitung') {
-    html += `<div class="leiste"><button class="zweit" data-aktion="zurueck">‹ Zurück zum Grow</button></div>` + tabAnleitung();
+    const teil = z.anleitungTeil === 'hintergrund' ? 'hintergrund' : 'stamm';
+    html += `<div class="leiste"><button class="zweit" data-aktion="zurueck">‹ Zurück zum Grow</button></div>
+      <nav class="tabs gleich"><button data-aktion="anleitung-teil" data-teil="stamm" class="${teil === 'stamm' ? 'aktiv' : ''}">Stammlösungen</button><button data-aktion="anleitung-teil" data-teil="hintergrund" class="${teil === 'hintergrund' ? 'aktiv' : ''}">Hintergrundwissen</button></nav>`
+      + (teil === 'hintergrund' ? tabHintergrund() : tabAnleitung());
     appEl.innerHTML = html;
     return;
   }
@@ -426,11 +429,11 @@ function tabHeute(grow) {
   const kanne = Number(grow.kanne) || 5;
   let status;
   if (s.zustand === 'anzucht') {
-    status = `<div class="karte"><div class="phase">Anzucht im Zwischentopf</div><div class="woche">Tag ${s.tag}</div>
+    status = `<div class="karte"><div class="phase">Sämling / Steckling im Zwischentopf</div><div class="woche">Tag ${s.tag}</div>
       <p class="klein">${esc(P.erdeVon(grow).name === P.ERDEN.unbekannt.name ? 'Die Erde' : P.erdeVon(grow).name)} ist vorgedüngt, meist reicht Wasser mit pH 6,2–6,5. Werden die Blätter hell, den Haken in der Blau-Spalte setzen, dann wird beim Gießen schwach Blau mit eingetragen. Umtopfen in den Endtopf, wenn die Wurzeln 3–4 Tage unten sichtbar sind.</p>
       ${heuteGegossen()}</div>`;
   } else if (s.zustand === 'ernte') {
-    status = `<div class="karte"><div class="phase">Erntezeit</div><p>Die geplante Blütezeit ist vorbei (Ernte ca. ${P.datumDe(P.isoAus(e.ernte))}).</p></div>`;
+    status = `<div class="karte"><div class="phase">Ernte &amp; Curing</div><p>Die geplante Blütezeit ist vorbei (Ernte ca. ${P.datumDe(P.isoAus(e.ernte))}). Jetzt ernten, trocknen und im Glas reifen lassen (Curing, etwa 3–6 Wochen).</p></div>`;
   } else {
     const ph = s.phase;
     const k = ph.proKanne;
@@ -605,7 +608,7 @@ function planTabelle(grow, p, t, nurAktuell = false) {
     let html = '';
     if (z.messOffen === name) {
       html = `<tr class="messform"><td colspan="${sp}"><form data-form="messen" id="messform" data-woche="${esc(name)}">
-        <span class="klein">Gemessen ${esc(name)}:</span>
+        <span class="klein">Gemessen ${esc(P.anzeige(name))}:</span>
         <input name="ec" inputmode="decimal" placeholder="EC" value="${esc(zahl(mw && mw.ec))}">
         <input name="ph" inputmode="decimal" placeholder="pH" value="${esc(zahl(mw && mw.ph))}">
         <button type="submit" class="mini">Speichern</button></form></td></tr>`;
@@ -619,7 +622,7 @@ function planTabelle(grow, p, t, nurAktuell = false) {
   let zeilen = '';
   if (e.u > e.start && (!nurAktuell || t < e.u)) {
     zeilen += `<tr class="${t < e.u ? 'aktuell' : ''}">
-      <td>Anzucht (Zwischentopf)<br><span class="klein">${kurz(P.isoAus(e.start))} – ${kurz(P.isoAus(e.u - 1))}${e.uGeschaetzt ? ' (offen)' : ''}</span><br>${knopf(e.start, e.u - 1, 'Anzucht')}</td>
+      <td>Sämling / Steckling (Zwischentopf)<br><span class="klein">${kurz(P.isoAus(e.start))} – ${kurz(P.isoAus(e.u - 1))}${e.uGeschaetzt ? ' (offen)' : ''}</span><br>${knopf(e.start, e.u - 1, 'Anzucht')}</td>
       <td class="zahl c-blau"><label class="haken" title="Beim Gießen in der Anzucht Blau mitgeben"><input type="checkbox" data-aktion="anzucht-blau" ${z.anzuchtBlau ? 'checked' : ''}>${zahl(anzuchtBlauMl(grow))} ml</label></td><td class="zahl c-rot">–</td><td class="zahl c-mkp">–</td><td class="zahl c-ca">–</td>${bitterZelle(0)}<td class="zahl">–</td></tr>`
       + messZeile('Anzucht') + gaben(e.start, e.u - 1);
   }
@@ -627,7 +630,7 @@ function planTabelle(grow, p, t, nurAktuell = false) {
     const aktuell = t >= w.von && t <= w.bis;
     const tage = w.bis - w.von + 1;
     return `<tr class="${aktuell ? 'aktuell' : ''}">
-      <td>${esc(w.name)}<br><span class="klein">${kurz(w.vonIso)} – ${kurz(w.bisIso)}${tage < 7 ? ` (${tage} Tag${tage === 1 ? '' : 'e'})` : ''}</span><br>${knopf(w.von, w.bis, w.name)}</td>
+      <td>${esc(P.anzeige(w.name))}<br><span class="klein">${kurz(w.vonIso)} – ${kurz(w.bisIso)}${tage < 7 ? ` (${tage} Tag${tage === 1 ? '' : 'e'})` : ''}</span><br>${knopf(w.von, w.bis, w.name)}</td>
       <td class="zahl c-blau">${v(w.proKanne.blau)}</td><td class="zahl c-rot">${v(w.proKanne.rot)}</td>
       <td class="zahl c-mkp">${v(w.proKanne.mkp)}</td><td class="zahl c-ca">${v(w.proKanne.calcium)}</td>${bitterZelle(w.proKanne.bittersalz)}
       <td class="zahl">${w.phase.loesung.istGabe ? zahl(w.phase.loesung.ecErwartet) : '–'}</td></tr>` + messZeile(w.name) + gaben(w.von, w.bis);
@@ -744,7 +747,7 @@ function tabProtokoll(grow) {
     if (e.ecLoesung) mess.push(`EC ${zahl(e.ecLoesung)}`);
     if (e.phLoesung) mess.push(`pH ${zahl(e.phLoesung)}`);
     return `<div class="eintrag">
-      <div><span class="datum">${P.datumDe(e.datum)}</span> <span class="klein">${esc(e.phase || '')}${e.prozent && e.prozent !== 100 ? ` · ${e.prozent} %` : ''}</span></div>
+      <div><span class="datum">${P.datumDe(e.datum)}</span> <span class="klein">${esc(P.anzeige(e.phase || ''))}${e.prozent && e.prozent !== 100 ? ` · ${e.prozent} %` : ''}</span></div>
       <div><button class="link-knopf klein" data-aktion="bearbeiten" data-id="${esc(e.id)}">Ändern</button></div>
       <div class="details">${esc(eintragKurz(e))}${mess.length ? '<br>' + esc(mess.join(' · ')) : ''}${e.notiz ? '<br>' + esc(e.notiz) : ''}</div>
     </div>`;
@@ -822,9 +825,8 @@ function tabWasser() {
     <div class="raster">
       ${f('ca', 'Calcium (mg/l)', w.ca)}${f('mg', 'Magnesium (mg/l)', w.mg)}
       ${f('ecUs', 'Leitfähigkeit (µS/cm)', w.ec ? Math.round(w.ec * 1000) : '')}${f('kh', 'Karbonathärte (°dH)', w.kh)}
-      ${f('ph', 'pH-Wert', w.ph)}${f('stand', 'Stand der Analyse', w.stand, 'date')}
+      ${f('ph', 'pH-Wert', w.ph)}${f('stand', 'Jahr der Analyse (freiwillig)', w.stand ? String(w.stand).slice(0, 4) : '')}
     </div>
-    <label for="quelle">Wasserversorger / Gebiet</label><input id="quelle" name="quelle" value="${esc(ent && ent.quelle !== undefined ? ent.quelle : (w.quelle || ''))}">
     <p class="klein">Keine Karbonathärte angegeben? Säurekapazität bis pH 4,3 (mmol/l) × 2,8 = °dH. Oder Hydrogencarbonat (mg/l) ÷ 21,8 = °dH.</p>
     <div class="knopfreihe"><button type="submit">Wasserwerte speichern</button>${statusZeile}</div>
   </form>
@@ -871,7 +873,7 @@ function tabLicht(grow) {
     const zeilen = lichtWochen(grow).map((w) => {
       const i = lichtInfo(grow, w);
       const aktuell = t >= w.von && t <= w.bis;
-      return `<tr class="${aktuell ? 'aktuell' : ''}"><td>${esc(w.name)}<br><span class="klein">${kurz(P.isoAus(w.von))} – ${kurz(P.isoAus(w.bis))} · ${w.std} h</span></td>
+      return `<tr class="${aktuell ? 'aktuell' : ''}"><td>${esc(P.anzeige(w.name))}<br><span class="klein">${kurz(P.isoAus(w.von))} – ${kurz(P.isoAus(w.bis))} · ${w.std} h</span></td>
         <td><input name="p|${esc(w.name)}" inputmode="numeric" value="${esc(i.prozent ?? '')}" placeholder="%" class="eng"></td>
         <td class="zahl">${rund(i.ppfd)}</td><td class="zahl"><b>${rund1(i.dli)}</b></td></tr>`;
     }).join('');
@@ -888,7 +890,7 @@ function tabLicht(grow) {
         <option value="">– Lampe wählen –</option>
         ${ls.map((l) => `<option value="${esc(l.id)}" ${l.id === grow.lampe ? 'selected' : ''}>${esc(l.name || 'Ohne Namen')}</option>`).join('')}</select>` : '<p>Du hast noch keine Lampe angelegt. <button class="link-knopf" data-tab="lampen">Lampe anlegen</button></p>'}
       ${grow.typ !== 'auto' ? '' : ''}
-      <p class="klein">Gerechnet wird im Wachstum mit 18 Stunden Licht, ab der Umstellung auf 12/12 mit 12 Stunden${grow.typ === 'auto' ? ' (Autoflower: durchgehend 18 Stunden)' : ''}.</p>
+      <p class="klein">Gerechnet wird in Sämlings- und vegetativer Phase mit 18 Stunden Licht, ab der Umstellung auf 12/12 mit 12 Stunden${grow.typ === 'auto' ? ' (Autoflower: durchgehend 18 Stunden)' : ''}.</p>
       ${plan}
     </div>`;
 }
@@ -910,10 +912,10 @@ function tabLampen() {
     return `<form class="karte" data-form="lampe" id="lampe-${esc(l.id)}" data-id="${esc(l.id)}">
       <label>Name der Lampe</label><input name="name" value="${esc(l.name || '')}" required>
       <div class="tabelle-huelle"><table class="plan licht">
-        <thead><tr><th>Dimmung %</th><th>PPFD</th><th>DLI Wachstum<br><span class="klein">18 h</span></th><th>DLI Blüte<br><span class="klein">12 h</span></th></tr></thead>
+        <thead><tr><th>Dimmung %</th><th>PPFD</th><th>DLI Vegetativ<br><span class="klein">18 h</span></th><th>DLI Blüte<br><span class="klein">12 h</span></th></tr></thead>
         <tbody>${zeilen}</tbody></table></div>
       <button type="button" class="zweit mini-breit" data-aktion="lampe-zeile">+ Zeile</button>
-      <p class="klein">Pro Zeile einen Wert eintragen: PPFD (µmol/m²/s, Mittelwert über die Fläche), den DLI im Wachstum (18 h Licht) oder den DLI in der Blüte (12 h Licht). Die anderen beiden werden berechnet. Weitere Dimmstufen mit „+ Zeile“.</p>
+      <p class="klein">Pro Zeile einen Wert eintragen: PPFD (µmol/m²/s, Mittelwert über die Fläche), den DLI in der vegetativen Phase (18 h Licht) oder den DLI in der Blüte (12 h Licht). Die anderen beiden werden berechnet. Weitere Dimmstufen mit „+ Zeile“.</p>
       <div class="knopfreihe"><button type="submit">Lampe speichern</button><button type="button" class="gefahr" data-aktion="lampe-weg" data-id="${esc(l.id)}">Lampe löschen</button></div>
     </form>`;
   }).join('');
@@ -1002,6 +1004,107 @@ function tabFeedback() {
     </form>${liste}`;
 }
 
+// Hintergrundwissen: warum wann wie viel gedüngt wird, mit Quellen
+function tabHintergrund() {
+  const Q = {
+    n_veg: ['Saloner & Bernstein (2020): Stickstoff im Wachstum', 'https://doi.org/10.3389/fpls.2020.572293'],
+    npk_bl: ['Bevan, Jones & Zheng (2021): N, P und K in der Blüte', 'https://doi.org/10.3389/fpls.2021.764103'],
+    p: ['Shiponi & Bernstein (2021): Phosphor', 'https://doi.org/10.3389/fpls.2021.657323'],
+    p_bugbee: ['Westmoreland & Bugbee (2022): hoher Phosphor ohne Mehrertrag', 'https://doi.org/10.3389/fpls.2022.1015652'],
+    k_veg: ['Saloner, Sacks & Bernstein (2019): Kalium im Wachstum', 'https://doi.org/10.3389/fpls.2019.01369'],
+    k_bl: ['Saloner & Bernstein (2022): Kalium in der Blüte', 'https://doi.org/10.3390/agronomy12051242'],
+    mg_veg: ['Morad & Bernstein (2023): Magnesium im Wachstum', 'https://doi.org/10.3390/plants12142676'],
+    mg_bl: ['Morad & Bernstein (2025): Magnesium, Cannabinoide und Terpene', 'https://doi.org/10.1186/s42238-025-00358-9'],
+    ph: ['Cornell University: Bodenpflege für Cannabis (pH 6–6,5)', 'https://hemp.cals.cornell.edu/resources/reports-factsheets/2022-cornell-hemp-field-day-handouts/high-tunnel-soil-management-for-cannabis-sativa'],
+  };
+  const nr = Object.fromEntries(Object.keys(Q).map((k, i) => [k, i + 1]));
+  const q = (...keys) => `<sup>${keys.map((k) => `[${nr[k]}]`).join('')}</sup>`;
+  // Ziele, mit denen die App gerade rechnet (Standard oder eigene Werte)
+  const ziel = (key) => {
+    const std = P.STANDARD_ZIELE.photo[key] || {};
+    const eig = (z.grundwerte && z.grundwerte.ziele && z.grundwerte.ziele.photo && z.grundwerte.ziele.photo[key]) || {};
+    return { ...std, ...Object.fromEntries(Object.entries(eig).filter(([, v]) => v !== null && v !== undefined)) };
+  };
+  const zw = (key, f) => { const v = ziel(key)[f]; return v ? `${v}` : '–'; };
+  // Rechnung für den aktuellen Grow
+  const grow = aktuellerGrow();
+  let deinPlan = '';
+  if (grow) {
+    const p = P.plan(grow, z.grundwerte, z.wasser, P.tagAus(heute()));
+    if (p) {
+      const kanne = zahl(Number(grow.kanne) || 5);
+      const zeilen = p.phasen.filter((ph) => !ph.entfaellt).map((ph) => {
+        const k = ph.proKanne, l = ph.loesung;
+        const ml = [k.blau ? `Blau ${k.blau} ml` : '', k.rot ? `Rot ${k.rot} ml` : '', k.mkp ? `MKP ${k.mkp} ml` : '', k.calcium ? `${caName(ph.calcium)} ${k.calcium} ml` : '', k.bittersalz ? `Bittersalz ${k.bittersalz} ml` : ''].filter(Boolean).join(' · ') || 'nur Wasser';
+        return `<tr><td>${esc(ph.name)}</td><td>${esc(ml)}</td><td class="zahl">${l.istGabe ? `${l.n} / ${l.p} / ${l.k} / ${l.ca} / ${l.mg}` : `– / – / – / ${l.ca} / ${l.mg}`}</td><td class="zahl">${l.istGabe ? zahl(l.ecErwartet) : '–'}</td></tr>`;
+      }).join('');
+      deinPlan = `<h2>So rechnet die App gerade für „${esc(grow.name || 'deinen Grow')}“</h2>
+        <p class="klein">ml Stammlösung je Kanne mit ${kanne} L bei ${Number(grow.startProzent ?? 100)} %, darunter was dann in der Gießlösung steht (mg/l, inklusive deines Leitungswassers).</p>
+        <div class="tabelle-huelle"><table><thead><tr><th>Phase</th><th>ml je Kanne</th><th class="zahl">N / P / K / Ca / Mg</th><th class="zahl">EC</th></tr></thead><tbody>${zeilen}</tbody></table></div>`;
+    }
+  }
+  return `<div class="karte hintergrund"><h1>Hintergrundwissen</h1>
+    <p>Für alle, die genauer wissen wollen, warum die App in welcher Woche wie viel vorschlägt. Wer einfach nur gießen will, braucht das hier nicht.</p>
+
+    <h2>Wie die App rechnet</h2>
+    <p>Die App denkt nicht in „ml Dünger“, sondern in <b>Nährstoffzielen</b>: so viele Milligramm Stickstoff (N), Phosphor (P), Kalium (K), Calcium (Ca) und Magnesium (Mg) sollen in einem Liter der fertigen Gießlösung stehen. Daraus rechnet sie rückwärts, wie viel von jedem Salz in die Kanne muss.</p>
+    <ul>
+      <li><b>Stammlösung:</b> 100 g Salz auf 1 L, also 1 ml = 100 mg Salz. Ein Salz mit 15 % Stickstoff bringt je ml genau 15 mg N.</li>
+      <li><b>Etiketten umrechnen:</b> Hersteller geben P, K, Ca und Mg als Oxid an. Die App rechnet in reine Nährstoffe um: P₂O₅ × 0,436 = P, K₂O × 0,830 = K, CaO × 0,715 = Ca, MgO × 0,603 = Mg.</li>
+      <li><b>Leitungswasser zählt mit:</b> Was dein Wasser an Calcium und Magnesium mitbringt, zieht die App vom Ziel ab. Deshalb brauchst du mit hartem Wasser kaum Calcinit.</li>
+      <li><b>Reihenfolge:</b> Calcium-Dünger aus dem Calcium-Ziel, in der vegetativen Phase Blau aus dem Stickstoff, in der Blüte Rot aus dem Kalium und MKP aus dem Phosphor (Rot und MKP zusammen lösen K und P gleichzeitig). Fehlt danach Stickstoff, kommt etwas Blau dazu, fehlt Magnesium, Bittersalz.</li>
+      <li><b>Runden:</b> Am Ende auf ganze ml je Kanne, damit man es abmessen kann. Die Prozent-Auswahl skaliert alles gleichmäßig.</li>
+    </ul>
+
+    <h2>Die Phasen im Einzelnen</h2>
+    <p class="klein">Zielwerte in mg/l (Photoperiode, so wie sie gerade eingestellt sind). „Min.“ heißt: Mindestwert, wird nur aufgefüllt, wenn zu wenig da ist.</p>
+    <div class="tabelle-huelle"><table><thead><tr><th>Phase</th><th class="zahl">N</th><th class="zahl">P</th><th class="zahl">K</th><th class="zahl">Ca</th><th class="zahl">Mg (Min.)</th></tr></thead><tbody>
+      ${['wachstum', 'uebergang', 'bluete13', 'hauptbluete', 'runter'].map((k) => `<tr><td>${P.PHASEN_NAMEN.photo[k]}</td><td class="zahl">${zw(k, 'n')}${k !== 'wachstum' && ziel(k).n ? ' (Min.)' : ''}</td><td class="zahl">${zw(k, 'p')}</td><td class="zahl">${zw(k, 'k')}</td><td class="zahl">${zw(k, 'ca')}</td><td class="zahl">${zw(k, 'mg')}</td></tr>`).join('')}
+    </tbody></table></div>
+
+    <h3>Vordüngung der Erde: nur Wasser</h3>
+    <p>Frische Erde ist vorgedüngt. Wie lange das reicht, hängt von der Erde ab (bei Plagron Lightmix etwa eine Woche, bei Floragard Growmix bis zu vier). Zusätzlicher Dünger würde sich jetzt nur als Salz im Topf sammeln und die jungen Wurzeln stressen.</p>
+
+    <h3>Vegetative Phase: Stickstoff im Vordergrund</h3>
+    <p>Die Pflanze baut Blätter und Triebe, dafür braucht sie vor allem Stickstoff. Deshalb Hakaphos Blau (15-10-15). In Versuchen mit Topfkultur ohne Erde wuchs medizinisches Cannabis in der vegetativen Phase mit 160 mg/l N am besten, mit 30 mg/l deutlich schlechter${q('n_veg')}. Die App zielt bewusst niedriger (${zw('wachstum', 'n')} mg/l), weil du in vorgedüngter Erde ohne Ablaufwasser gießt: Was die Pflanze nicht aufnimmt, bleibt im Topf. Wer mehr will, stellt die Prozent-Auswahl höher und beobachtet die Blattspitzen.</p>
+
+    <h3>Vorblüte / Stretch (12/12 bis erste Blütenansätze)</h3>
+    <p>Nach der Umstellung schießt die Pflanze noch einmal in die Höhe. Sie braucht weiter Stickstoff, aber schon mehr Kalium für die kommende Blüte. Deshalb wechselt die App auf Hakaphos Rot (8-12-24) und hält Stickstoff mit einem Mindestwert von ${zw('uebergang', 'n')} mg/l oben. Kalium ist im Wachstum in Versuchen bis in hohe Bereiche gut vertragen worden, konkurriert aber mit Calcium und Magnesium um die Aufnahme${q('k_veg')}. Deshalb geht Calcium hier hoch.</p>
+
+    <h3>Blütephase Woche 1–3</h3>
+    <p>Die Blüten werden angelegt, viele neue Zellen entstehen. Calcium steckt in den Zellwänden und kann in der Pflanze kaum umverteilt werden, neue Triebe brauchen also ständig Nachschub aus dem Gießwasser. Darum steht Calcium hier mit ${zw('bluete13', 'ca')} mg/l am höchsten, Kalium steigt auf ${zw('bluete13', 'k')} mg/l.</p>
+
+    <h3>Hauptblüte (Blütephase ab Woche 4): MKP dazu</h3>
+    <p>Jetzt kommt MKP für Phosphor und Kalium. Viele Düngeschemata geben in der Blüte sehr viel Phosphor, teils über 100 mg/l. Die Forschung stützt das kaum: In Versuchen lag der beste Bereich bei etwa 30–90 mg/l P, schon 30 mg/l brachten rund 80 % des Höchstertrags${q('p')}. Ein anderer Versuch fand das Optimum um 59 mg/l${q('npk_bl')}, und mehr Phosphor brachte dort weder mehr Ertrag noch bessere Qualität, sondern landete im Ablaufwasser${q('p_bugbee')}. Die App zielt deshalb auf ${zw('hauptbluete', 'p')} mg/l. Beim Kalium zeigte ein Versuch in der Blüte keinen Mehrertrag durch mehr Kalium${q('npk_bl')}, ein anderer empfiehlt sogar nur 60 mg/l, weil mehr Kalium die Cannabinoid- und Terpengehalte senkte${q('k_bl')}. Die ${zw('hauptbluete', 'k')} mg/l der App liegen also eher großzügig. Stickstoff bleibt mit mindestens ${zw('hauptbluete', 'n')} mg/l im Spiel, denn in der Blüte zeigten Versuche ebenfalls weniger Ertrag bei zu wenig Stickstoff${q('npk_bl')}.</p>
+
+    <h3>Magnesium</h3>
+    <p>Magnesium sitzt im Blattgrün. In Versuchen war die Pflanze unter 20 mg/l eingeschränkt und lief bei 35–70 mg/l am besten${q('mg_veg')}. In der Blüte lag das Optimum bei 35 mg/l, auch für Cannabinoide und Terpene; deutlich mehr kostete etwas Ertrag${q('mg_bl')}.</p>
+    <p>Calcium und Magnesium konkurrieren an der Wurzel um die Aufnahme. Viel Calcium bei wenig Magnesium führt deshalb schnell zu Magnesiummangel, obwohl „genug“ da wäre. Die App rechnet darum so:</p>
+    <ul>
+      <li>mindestens <b>${zw('hauptbluete', 'mg')} mg/l</b> Magnesium in vegetativer Phase, Vorblüte und Blütephase,</li>
+      <li>und mindestens <b>ein Drittel des Calciums</b> (Calcium zu Magnesium höchstens ${P.CA_JE_MG} : 1). Bei sehr hartem Wasser mit viel Calcium steigt Magnesium also mit,</li>
+      <li>aber höchstens <b>${P.MG_HOECHSTENS} mg/l</b>, denn darüber sank in Versuchen der Ertrag${q('mg_bl')}.</li>
+      <li>Beim Runterfahren gibt es kein Ziel mehr, gegen Ende braucht die Pflanze weniger.</li>
+    </ul>
+    <p>Woher das Magnesium kommt, ist egal: Leitungswasser, Hakaphos (beide enthalten etwas Mg), CalMag oder Bittersalz. Die App zählt alles zusammen und ergänzt nur die Lücke.</p>
+
+    <h3>Ende der Blütephase: runterfahren, dann nur Wasser</h3>
+    <p>Zum Schluss soll die Pflanze aufbrauchen, was noch im Topf ist, und sich nicht mehr an frischem Dünger satt trinken. Das ist vor allem Erfahrungswissen; dass ein „Spülen“ den Geschmack verbessert, ist wissenschaftlich nicht gut belegt. Weniger Salz im Topf am Ende schadet aber nicht.</p>
+
+    <h3>pH-Wert</h3>
+    <p>In Erde nimmt Cannabis Nährstoffe zwischen etwa pH 6 und 6,5 am besten auf${q('ph')}. Leitungswasser mit viel Karbonathärte drückt den pH nach oben, deshalb erst nach dem Mischen messen und dann senken.</p>
+
+    <h3>Wichtig zur Einordnung</h3>
+    <p>Fast alle Versuche liefen in erdlosen Substraten oder Hydrokultur mit Ablaufwasser. In vorgedüngter Torferde ohne Ablaufwasser sammelt sich mehr im Topf, deshalb rechnet die App vorsichtiger. Sorten reagieren außerdem unterschiedlich. Die Zielwerte sind ein Startpunkt, kein Gesetz: Messen, beobachten, über die Prozent-Auswahl nachsteuern.</p>
+
+    ${deinPlan}
+
+    <h2>Quellen</h2>
+    <ol class="quellen">${Object.entries(Q).map(([, [titel, url]]) => `<li><a href="${url}" target="_blank" rel="noopener">${esc(titel)}</a></li>`).join('')}
+      <li>Dünger-Gehalte: Etiketten von Hakaphos Blau und Rot, MKP, YaraLiva Calcinit und Canna CalMag Agent; BioBizz- und GHE-CalMag nach Händlerangaben.</li></ol>
+  </div>`;
+}
+
 function tabAnleitung() {
   return `<div class="karte"><h1>Stammlösungen ansetzen</h1>
     <p>Jedes Salz bekommt einen eigenen Kanister mit <b>100 g Salz auf 1 Liter</b> Lösung. Dann ist <b>1 ml = 0,1 g Salz</b>, und alle Mengen in der App sind ganze ml.</p>
@@ -1072,7 +1175,7 @@ function tabGrundwerte() {
   </div>
   <form class="karte" data-form="grundwerte" id="grundwerteform">
     <h1>Nährstoffziele</h1>
-    <p class="klein">So viel soll in der fertigen Gießlösung stehen (mg pro Liter). Die App rechnet daraus die ml Stammlösung: im Wachstum Hakaphos Blau aus dem Stickstoff, in der Blüte Hakaphos Rot aus dem Kalium, MKP aus dem Phosphor, Calcinit bzw. CalMag aus dem Calcium abzüglich deines Leitungswassers. Stickstoff in der Blüte und Magnesium sind Mindestwerte: Fehlt etwas, gibt die App etwas Blau bzw. Bittersalz dazu. Gilt für alle deine Grows. Du musst hier nichts ändern, die Standardwerte passen für die meisten.</p>
+    <p class="klein">So viel soll in der fertigen Gießlösung stehen (mg pro Liter). Die App rechnet daraus die ml Stammlösung: in der vegetativen Phase Hakaphos Blau aus dem Stickstoff, in der Blüte Hakaphos Rot aus dem Kalium, MKP aus dem Phosphor, Calcinit bzw. CalMag aus dem Calcium abzüglich deines Leitungswassers. Stickstoff in der Blüte und Magnesium sind Mindestwerte: Fehlt etwas, gibt die App etwas Blau bzw. Bittersalz dazu. Magnesium wird außerdem an das Calcium angepasst (Calcium zu Magnesium höchstens 3 : 1, Magnesium höchstens 70 mg/l). Gilt für alle deine Grows. Du musst hier nichts ändern, die Standardwerte passen für die meisten.</p>
     ${tabelle('photo', 'Photoperiode')}
     ${tabelle('auto', 'Autoflower')}
     <div class="knopfreihe"><button type="submit">Speichern</button><button type="button" class="zweit" data-aktion="standard">Standard wiederherstellen</button></div>
@@ -1262,7 +1365,7 @@ appEl.addEventListener('submit', async (ev) => {
       ca: zahlAus(fd.get('ca')), mg: zahlAus(fd.get('mg')),
       ec: us === null ? null : Math.round(us) / 1000,
       kh: zahlAus(fd.get('kh')), ph: zahlAus(fd.get('ph')),
-      stand: fd.get('stand') || '', quelle: (fd.get('quelle') || '').trim(),
+      stand: ((fd.get('stand') || '').match(/\d{4}/) || [''])[0],
     });
     z.wasserEntwurf = null;
     z.wasserStatus = 'speichert';
@@ -1384,6 +1487,7 @@ appEl.addEventListener('click', async (ev) => {
   if (a === 'neu') { z.neuerGrow = true; render(true); return; }
   if (a === 'abbrechen-neu') { z.neuerGrow = false; render(true); return; }
   if (a === 'heute-giessen') { giessen(aktuellerGrow(), heute()); render(true); return; }
+  if (a === 'anleitung-teil') { z.anleitungTeil = k.dataset.teil; render(true); window.scrollTo(0, 0); return; }
   if (a === 'vorrat-fertig') {
     const duenger = { ...(z.vorratEntwurf || {}), gefragt: true };
     z.grundwerte = { ...(z.grundwerte || {}), duenger };
