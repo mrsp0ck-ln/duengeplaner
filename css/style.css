@@ -265,3 +265,5 @@ p.tipp { margin: 4px 4px 14px; }
 .quellen li { margin: 4px 0; word-break: break-word; }
 .quellen a { color: var(--gruen); }
 [hidden] { display: none !important; }
+/* Eingabefelder in einer Reihe auf gleicher Höhe, auch wenn eine Beschriftung zweizeilig ist */
+.raster > div { display: flex; flex-direction: column; justify-content: flex-end; }

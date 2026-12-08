@@ -310,7 +310,7 @@ const fehlertext = (e) => {
 };
 
 // Stand dieser Version, wird bei jedem Update angepasst
-const STAND = '08.12.2026, 23:02';
+const STAND = '08.12.2026, 23:25';
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
 const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Dünger'], ['konto', 'Konto']];
 const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);
@@ -776,15 +776,15 @@ function growFormular(g, neu) {
         ${dauer.optionen.map((w) => `<option value="${w}" ${Number(g.bluetedauer) === w ? 'selected' : ''}>${w} Wochen</option>`).join('')}</select></div>
     </div>
     <div class="raster">
-      <div><label for="start">Start (Steckling gesetzt bzw. Keimung)</label><input id="start" name="start" type="date" value="${esc(g.start || g.umtopf || '')}" required></div>
+      <div><label for="start">Start (Keimung / Steckling)</label><input id="start" name="start" type="date" value="${esc(g.start || g.umtopf || '')}" required></div>
       ${!neu ? `<div><label for="umtopf">Umtopfen in den Endtopf</label><input id="umtopf" name="umtopf" type="date" value="${esc(g.umtopf || '')}"></div>` : ''}
       ${!neu && typ === 'photo' ? `<div><label for="umstellung">Umstellung auf 12/12</label><input id="umstellung" name="umstellung" type="date" value="${esc(g.umstellung || '')}"></div>` : ''}
-      ${!neu ? `<div><label for="bluete">Erste Blütenansätze (= Blütewoche 1)</label><input id="bluete" name="bluete" type="date" value="${esc(g.bluete || '')}"></div>` : ''}
+      ${!neu ? `<div><label for="bluete">Erste Blütenansätze</label><input id="bluete" name="bluete" type="date" value="${esc(g.bluete || '')}"></div>` : ''}
     </div>
     <p class="klein">${neu ? (typ === 'photo' ? 'Umtopfen, Umstellung auf 12/12 und erste Blütenansätze meldest du später im Reiter Heute, sobald es so weit ist.' : 'Umtopfen und erste Blütenansätze meldest du später im Reiter Heute, sobald es so weit ist.') : 'Hier lassen sich alle Daten nachträglich korrigieren.'}</p>
     <div class="raster">
-      <div><label for="erde">Erde</label><select id="erde" name="erde">
-        ${Object.entries(P.ERDEN).map(([k, e]) => `<option value="${k}" ${(g.erde || 'unbekannt') === k ? 'selected' : ''}>${esc(e.name)} (${e.wochen} ${e.wochen === 1 ? 'Woche' : 'Wochen'} nur Wasser)</option>`).join('')}</select></div>
+      <div><label for="erde">Erde <span class="klein" id="erdewochen">(${P.erdeVon(g).wochen} ${P.erdeVon(g).wochen === 1 ? 'Woche' : 'Wochen'} nur Wasser)</span></label><select id="erde" name="erde">
+        ${Object.entries(P.ERDEN).map(([k, e]) => `<option value="${k}" ${(g.erde || 'unbekannt') === k ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></div>
       <div><label for="calcium">Calcium-Quelle</label><select id="calcium" name="calcium">
         ${(() => {
           const v = P.vorrat(z.grundwerte);
@@ -1451,6 +1451,7 @@ appEl.addEventListener('change', (ev) => {
     return;
   }
   if (t.id === 'growwahl') { waehleGrow(t.value); return; }
+  if (t.id === 'erde') { const w = (P.ERDEN[t.value] || P.ERDEN.unbekannt).wochen; const el = document.getElementById('erdewochen'); if (el) el.textContent = `(${w} ${w === 1 ? 'Woche' : 'Wochen'} nur Wasser)`; return; }
   if (t.dataset && (t.dataset.aktion === 'lampe-waehlen' || t.dataset.aktion === 'lichtstunden')) {
     const g = aktuellerGrow();
     if (g) z.store.saveGrow({ ...g, [t.dataset.aktion === 'lampe-waehlen' ? 'lampe' : 'lichtStunden']: t.dataset.aktion === 'lampe-waehlen' ? t.value : Number(t.value) });
