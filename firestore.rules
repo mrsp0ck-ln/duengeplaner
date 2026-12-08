@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Wer die App benutzen darf. E-Mail-Adressen klein schreiben.
+    function freigeschaltet() {
+      return request.auth != null
+        && request.auth.token.email.lower() in [
+          'person1@example.com',
+          'person2@example.com',
+          'person3@example.com'
+        ];
+    }
+
+    // Jeder sieht und ändert nur seine eigenen Daten.
+    match /users/{uid}/{dokument=**} {
+      allow read, write: if freigeschaltet() && request.auth.uid == uid;
+    }
+  }
+}

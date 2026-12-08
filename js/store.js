@@ -1,0 +1,144 @@
+// Datenspeicher: Firebase (mit Offline-Cache) oder lokaler Demo-Modus.
+// Beide haben dieselben Methoden, die App merkt keinen Unterschied.
+
+const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
+
+function neueId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+// ---------- Firebase ----------
+export async function firebaseStore(config, onStatus) {
+  const { initializeApp } = await import(FB + 'firebase-app.js');
+  const authMod = await import(FB + 'firebase-auth.js');
+  const fs = await import(FB + 'firebase-firestore.js');
+
+  const app = initializeApp(config);
+  const auth = authMod.getAuth(app);
+  const db = fs.initializeFirestore(app, {
+    localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }),
+  });
+
+  let uid = null;
+  const pfad = (...teile) => ['users', uid, ...teile].join('/');
+  const meldeStatus = (snap) => onStatus && onStatus({
+    ausCache: snap.metadata.fromCache,
+    ausstehend: snap.metadata.hasPendingWrites,
+  });
+  // Schreibvorgänge nicht abwarten: offline werden sie erst später bestätigt.
+  const schreib = (p) => p.catch((err) => console.error('Speichern fehlgeschlagen', err));
+
+  return {
+    modus: 'firebase',
+    onUser(cb) {
+      return authMod.onAuthStateChanged(auth, (u) => {
+        uid = u ? u.uid : null;
+        cb(u ? { uid: u.uid, email: u.email } : null);
+      });
+    },
+    anmelden: (email, pw) => authMod.signInWithEmailAndPassword(auth, email, pw),
+    registrieren: (email, pw) => authMod.createUserWithEmailAndPassword(auth, email, pw),
+    passwortVergessen: (email) => authMod.sendPasswordResetEmail(auth, email),
+    abmelden: () => authMod.signOut(auth),
+
+    onGrows(cb, onFehler) {
+      const q = fs.query(fs.collection(db, pfad('grows')), fs.orderBy('erstellt', 'desc'));
+      return fs.onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
+        meldeStatus(snap);
+        cb(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }, onFehler);
+    },
+    onEintraege(growId, cb, onFehler) {
+      const q = fs.query(fs.collection(db, pfad('grows', growId, 'eintraege')), fs.orderBy('datum', 'desc'));
+      return fs.onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
+        meldeStatus(snap);
+        cb(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }, onFehler);
+    },
+    onGrundwerte(cb, onFehler) {
+      return fs.onSnapshot(fs.doc(db, pfad('einstellungen', 'grundwerte')), (snap) => {
+        cb(snap.exists() ? snap.data() : null);
+      }, onFehler);
+    },
+    saveGrow(grow) {
+      const id = grow.id || neueId();
+      const { id: _weg, ...daten } = grow;
+      if (!daten.erstellt) daten.erstellt = Date.now();
+      schreib(fs.setDoc(fs.doc(db, pfad('grows', id)), daten));
+      return id;
+    },
+    async deleteGrow(id, eintraege) {
+      for (const e of eintraege || []) schreib(fs.deleteDoc(fs.doc(db, pfad('grows', id, 'eintraege', e.id))));
+      schreib(fs.deleteDoc(fs.doc(db, pfad('grows', id))));
+    },
+    saveEintrag(growId, eintrag) {
+      const id = eintrag.id || neueId();
+      const { id: _weg, ...daten } = eintrag;
+      schreib(fs.setDoc(fs.doc(db, pfad('grows', growId, 'eintraege', id)), daten));
+      return id;
+    },
+    deleteEintrag(growId, id) {
+      schreib(fs.deleteDoc(fs.doc(db, pfad('grows', growId, 'eintraege', id))));
+    },
+    saveGrundwerte(gw) {
+      schreib(fs.setDoc(fs.doc(db, pfad('einstellungen', 'grundwerte')), gw));
+    },
+    onWasser(cb, onFehler) {
+      return fs.onSnapshot(fs.doc(db, pfad('einstellungen', 'wasser')), (snap) => {
+        cb(snap.exists() ? snap.data() : null);
+      }, onFehler);
+    },
+    saveWasser(w) {
+      schreib(fs.setDoc(fs.doc(db, pfad('einstellungen', 'wasser')), w));
+    },
+  };
+}
+
+// ---------- Demo-Modus (nur dieses Gerät, ohne Login) ----------
+export function lokalerStore() {
+  const KEY = 'duengeplaner-demo';
+  const lese = () => {
+    try { return JSON.parse(localStorage.getItem(KEY)) || { grows: {}, eintraege: {}, grundwerte: null }; }
+    catch { return { grows: {}, eintraege: {}, grundwerte: null }; }
+  };
+  let daten = lese();
+  const hoerer = new Set();
+  const speichern = () => {
+    try { localStorage.setItem(KEY, JSON.stringify(daten)); } catch { /* Speicher voll oder gesperrt */ }
+    hoerer.forEach((f) => f());
+  };
+  const abo = (f) => { hoerer.add(f); f(); return () => hoerer.delete(f); };
+
+  return {
+    modus: 'demo',
+    onUser(cb) { cb({ uid: 'demo', email: 'Demo-Modus (nur dieses Gerät)' }); return () => {}; },
+    anmelden: async () => {}, registrieren: async () => {}, passwortVergessen: async () => {},
+    abmelden: async () => {},
+    onGrows(cb) {
+      return abo(() => cb(Object.entries(daten.grows).map(([id, g]) => ({ id, ...g }))
+        .sort((a, b) => (b.erstellt || 0) - (a.erstellt || 0))));
+    },
+    onEintraege(growId, cb) {
+      return abo(() => cb(Object.entries(daten.eintraege[growId] || {}).map(([id, e]) => ({ id, ...e }))
+        .sort((a, b) => (b.datum || '').localeCompare(a.datum || ''))));
+    },
+    onGrundwerte(cb) { return abo(() => cb(daten.grundwerte)); },
+    saveGrow(grow) {
+      const id = grow.id || neueId();
+      const { id: _weg, ...d } = grow;
+      if (!d.erstellt) d.erstellt = Date.now();
+      daten.grows[id] = d; speichern(); return id;
+    },
+    deleteGrow(id) { delete daten.grows[id]; delete daten.eintraege[id]; speichern(); },
+    saveEintrag(growId, eintrag) {
+      const id = eintrag.id || neueId();
+      const { id: _weg, ...d } = eintrag;
+      daten.eintraege[growId] = daten.eintraege[growId] || {};
+      daten.eintraege[growId][id] = d; speichern(); return id;
+    },
+    deleteEintrag(growId, id) { delete (daten.eintraege[growId] || {})[id]; speichern(); },
+    saveGrundwerte(gw) { daten.grundwerte = gw; speichern(); },
+    onWasser(cb) { return abo(() => cb(daten.wasser || null)); },
+    saveWasser(w) { daten.wasser = w; speichern(); },
+  };
+}
