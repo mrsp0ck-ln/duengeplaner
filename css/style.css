@@ -222,3 +222,12 @@ button.mini-breit { margin-top: 8px; padding: 8px 12px; font-size: 14px; }
 :root[data-ansicht=dunkel] button.zweit-mini { color: var(--grau) !important; }
 /* "Messen" in der aktuellen Woche lesbar halten */
 tr.aktuell button.zweit-mini { background: transparent; color: var(--text) !important; border: 1px solid var(--gruen); }
+/* Speichern beim Messen: als normaler Knopf, nicht ausgegraut */
+tr.messform button.mini { background: var(--gruen); color: #fff; }
+:root[data-ansicht=dunkel] tr.messform button.mini { color: #0f2414 !important; }
+/* kleine Knöpfe deutlich als Knopf erkennbar */
+button.mini { border: 1px solid var(--gruen); }
+button.mini.voll, tr.messform button.mini { background: var(--gruen) !important; color: #fff !important; }
+:root[data-ansicht=dunkel] button.mini.voll, :root[data-ansicht=dunkel] tr.messform button.mini { color: #0f2414 !important; }
+:root[data-ansicht=dunkel] button.mini:not(.voll):not(.zweit-mini) { background: #24432b; color: #b8ecc0 !important; }
+:root[data-ansicht=dunkel] tr.aktuell button.mini:not(.zweit-mini) { background: var(--gruen); color: #0f2414 !important; }
