@@ -1,6 +1,6 @@
 // Service Worker: hält die App offline verfügbar.
 // Bei jeder Änderung an den Dateien die Versionsnummer erhöhen.
-const VERSION = 'dp-v28';
+const VERSION = 'dp-v29';
 const DATEIEN = [
   './', 'index.html', 'css/style.css', 'js/app.js', 'js/plan.js', 'js/store.js', 'js/firebase-config.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',

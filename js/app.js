@@ -310,7 +310,7 @@ const fehlertext = (e) => {
 };
 
 // Stand dieser Version, wird bei jedem Update angepasst
-const STAND = '08.12.2026, 23:25';
+const STAND = '08.12.2026, 23:38';
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
 const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Dünger'], ['konto', 'Konto']];
 const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);
@@ -799,7 +799,7 @@ function growFormular(g, neu) {
 
     ${neu ? '' : `<label class="check"><input type="checkbox" name="abgeschlossen" ${g.abgeschlossen ? 'checked' : ''}>Abgeschlossen (geerntet)</label>`}
     <div class="knopfreihe">
-      <button type="submit">${neu ? 'Grow anlegen' : 'Speichern'}</button>
+      <button type="submit">${neu ? 'Grow anlegen' : 'Speichern'}</button>${!neu && z.growMeldung ? `<span class="speicherstatus ${z.growMeldung.gut ? 'gut' : 'offen'}">${esc(z.growMeldung.text)}</span>` : ''}
       ${neu && z.grows.length ? '<button type="button" class="zweit" data-aktion="abbrechen-neu">Abbrechen</button>' : ''}
       ${neu ? '' : '<button type="button" class="zweit" data-aktion="export">Sicherung herunterladen</button><button type="button" class="gefahr" data-aktion="grow-loeschen">Grow löschen</button>'}
     </div>
@@ -1288,6 +1288,10 @@ appEl.addEventListener('submit', async (ev) => {
       abgeschlossen: neu ? false : fd.get('abgeschlossen') === 'on',
     };
     if (neu) delete grow.id;
+    // Daten ordnen: die Blütenansätze sind maßgeblich, frühere Daten werden angepasst
+    const geordnet = P.ordneDaten(grow);
+    Object.assign(grow, geordnet.grow);
+    z.growMeldung = { gut: true, text: '✓ Gespeichert.' + (geordnet.hinweise.length ? ' ' + geordnet.hinweise.join(' ') + ' Stimmt ein Datum nicht, korrigier es hier.' : '') };
     const id = z.store.saveGrow(grow);
     z.neuerGrow = false;
     if (neu) { z.tab = 'heute'; merke('tab', 'heute'); waehleGrow(id); }
@@ -1423,6 +1427,19 @@ appEl.addEventListener('submit', async (ev) => {
   }
 });
 
+function growUngespeichert(ev) {
+  const gf = ev.target.closest && ev.target.closest('#growform');
+  if (!gf || gf.dataset.neu === '1') return;
+  z.growMeldung = { gut: false, text: 'Noch nicht gespeichert – zum Übernehmen auf Speichern tippen.' };
+  gf.classList.add('ungespeichert');
+  const reihe = gf.querySelector('.knopfreihe');
+  const alt = reihe && reihe.querySelector('.speicherstatus');
+  if (alt) alt.remove();
+  const knopf = reihe && reihe.querySelector('button[type=submit]');
+  if (knopf) knopf.insertAdjacentHTML('afterend', `<span class="speicherstatus offen">${z.growMeldung.text}</span>`);
+}
+appEl.addEventListener('input', growUngespeichert);
+appEl.addEventListener('change', growUngespeichert);
 appEl.addEventListener('input', (ev) => {
   const form = ev.target.closest && ev.target.closest('#wasserform');
   if (!form) return;
@@ -1501,6 +1518,7 @@ appEl.addEventListener('click', async (ev) => {
     z.tab = tabKnopf.dataset.tab; merke('tab', z.tab);
     z.bearbeite = null;
     z.leerMeldung = null;
+    if (z.growMeldung && z.growMeldung.gut) z.growMeldung = null;
     render(true); window.scrollTo(0, 0);
     return;
   }

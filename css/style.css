@@ -267,3 +267,5 @@ p.tipp { margin: 4px 4px 14px; }
 [hidden] { display: none !important; }
 /* Eingabefelder in einer Reihe auf gleicher Höhe, auch wenn eine Beschriftung zweizeilig ist */
 .raster > div { display: flex; flex-direction: column; justify-content: flex-end; }
+form.ungespeichert { border: 2px solid #e0a43a; }
+form.ungespeichert button[type=submit] { background: #e0a43a !important; color: #1d1405 !important; }

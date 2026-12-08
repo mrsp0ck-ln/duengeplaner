@@ -232,7 +232,37 @@ export function eckdaten(grow, heuteTag = null) {
     b = Math.max(typ === 'photo' ? s + 10 : u + 14, heuteTag !== null ? heuteTag + 1 : 0);
     bGeschaetzt = true;
   }
-  return { typ, start, u, s, b, L, uGeschaetzt, sGeschaetzt, bGeschaetzt, ernte: b + 7 * L };
+  // Reihenfolge erzwingen: Start ≤ Umtopfen ≤ 12/12 ≤ Blütenansätze. Ein bekanntes späteres Datum gewinnt.
+  if (typ === 'photo') {
+    if (s > b) s = b;
+    if (u > s) u = s;
+  } else if (u > b) u = b;
+  const start0 = start;
+  return { typ, start: Math.min(start0, u), u, s, b, L, uGeschaetzt, sGeschaetzt, bGeschaetzt, ernte: b + 7 * L };
+}
+
+// Beim Speichern eines Grows die Daten in eine sinnvolle Reihenfolge bringen.
+// Das spätere bekannte Datum ist maßgeblich (wer mittendrin einsteigt, kennt meist nur die Blütenansätze).
+// Liefert den angepassten Grow und Hinweise, was geändert wurde.
+export function ordneDaten(grow) {
+  const g = { ...grow };
+  const hinweise = [];
+  const de = (iso) => datumDe(iso);
+  const photo = g.typ !== 'auto';
+  if (g.bluete) {
+    if (photo) {
+      if (!g.umstellung) { g.umstellung = g.bluete; hinweise.push(`Umstellung auf 12/12 war leer: vorläufig auf den Tag der ersten Blütenansätze (${de(g.bluete)}) gesetzt.`); }
+      else if (g.umstellung > g.bluete) { hinweise.push(`Umstellung auf 12/12 lag nach den ersten Blütenansätzen: auf ${de(g.bluete)} vorgezogen.`); g.umstellung = g.bluete; }
+    }
+    const grenze = photo ? g.umstellung : g.bluete;
+    if (!g.umtopf) { g.umtopf = grenze; hinweise.push(`Umtopfen war leer: vorläufig auf ${de(grenze)} gesetzt.`); }
+    else if (g.umtopf > grenze) { hinweise.push(`Umtopfen lag nach ${photo ? 'der Umstellung auf 12/12' : 'den ersten Blütenansätzen'}: auf ${de(grenze)} vorgezogen.`); g.umtopf = grenze; }
+  } else if (photo && g.umstellung) {
+    if (!g.umtopf) { g.umtopf = g.umstellung; hinweise.push(`Umtopfen war leer: vorläufig auf ${de(g.umstellung)} gesetzt.`); }
+    else if (g.umtopf > g.umstellung) { hinweise.push(`Umtopfen lag nach der Umstellung auf 12/12: auf ${de(g.umstellung)} vorgezogen.`); g.umtopf = g.umstellung; }
+  }
+  if (g.start && g.umtopf && g.start > g.umtopf) { hinweise.push(`Start lag nach dem Umtopfen: auf ${de(g.umtopf)} vorgezogen.`); g.start = g.umtopf; }
+  return { grow: g, hinweise };
 }
 
 function phasenRoh(e, erde = ERDEN.unbekannt) {
