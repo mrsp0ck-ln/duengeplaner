@@ -24,6 +24,9 @@ const z = {
   messwerte: {},
   licht: {},
   feedback: [],
+  anfragen: [],
+  freigaben: [],
+  zugang: 'pruefe',
   feedbackDanke: false,
   messOffen: null, // Woche, deren Messwert-Eingabe offen ist
 };
@@ -74,7 +77,27 @@ async function start() {
     z.user = u;
     abmeldenEl.hidden = !u || z.store.modus === 'demo';
     if (!u) { renderLogin(); return; }
-    const fehler = (e) => { console.error(e); z.meldung = 'Keine Berechtigung für die Datenbank. Ist deine E-Mail in den Firestore-Regeln eingetragen?'; render(true); };
+    // Zugang prüfen: freigeschaltet (Eintrag in "freigaben") oder Admin (darf Feedback lesen)
+    z.adminOk = false; z.zugang = z.store.modus === 'demo' ? 'ok' : 'pruefe';
+    let freigabe = null, adminAntwort = false, gestartet = false;
+    const entscheide = () => {
+      if (gestartet) return;
+      if (freigabe === true || z.adminOk || z.store.modus === 'demo') { gestartet = true; z.zugang = 'ok'; starteDaten(); render(true); return; }
+      if (freigabe === false && adminAntwort) {
+        if (z.zugang !== 'wartet') { z.zugang = 'wartet'; z.store.sendeAnfrage(u.email || ''); }
+        render(true);
+      }
+    };
+    abos.push(z.store.onFeedback((f) => { z.adminOk = true; adminAntwort = true; z.feedback = f; entscheide(); render(); }, () => { adminAntwort = true; entscheide(); }));
+    abos.push(z.store.onFreigabe(u.email || '', (ja) => { freigabe = ja; entscheide(); }, () => { freigabe = false; entscheide(); }));
+    if (z.store.modus === 'demo') entscheide();
+    render(true);
+  });
+}
+
+// Daten erst laden, wenn der Zugang freigeschaltet ist
+function starteDaten() {
+    const fehler = (e) => { console.error(e); z.meldung = 'Keine Berechtigung für die Datenbank. Bitte beim Betreiber der App melden.'; render(true); };
     abos.push(z.store.onGrows((liste) => {
       z.grows = liste;
       if (!aktuellerGrow()) waehleGrow(liste[0] ? liste[0].id : null, false);
@@ -84,9 +107,10 @@ async function start() {
     abos.push(z.store.onWasser((w) => { z.wasser = w; render(); }, fehler));
     abos.push(z.store.onMesswerte((m) => { z.messwerte = m || {}; render(); }, fehler));
     abos.push(z.store.onLicht((l) => { z.licht = l || {}; render(); }, fehler));
-    z.adminOk = false;
-    abos.push(z.store.onFeedback((f) => { z.adminOk = true; z.feedback = f; render(); }, () => { z.adminOk = false; }));
-  });
+    if (istAdmin()) {
+      abos.push(z.store.onAnfragen((a) => { z.anfragen = a; render(); }, () => {}));
+      abos.push(z.store.onFreigaben((f) => { z.freigaben = f; render(); }, () => {}));
+    }
 }
 
 function waehleGrow(id, neuZeichnen = true) {
@@ -120,6 +144,13 @@ function render(erzwingen = false) {
   }
   z.renderAusstehend = false;
   if (!z.user) { renderLogin(); return; }
+  if (z.zugang === 'pruefe') { appEl.innerHTML = '<p class="laedt">Zugang wird geprüft …</p>'; return; }
+  if (z.zugang === 'wartet') {
+    appEl.innerHTML = `<div class="karte anmeldung"><h1>Fast geschafft</h1>
+      <p>Hallo ${esc(z.user.email || '')}, dein Konto ist angelegt. Dein Zugang muss aber noch freigeschaltet werden.</p>
+      <p class="klein">Sobald das passiert ist, geht es hier automatisch weiter. Du kannst die Seite offen lassen oder später wiederkommen.</p></div>`;
+    return;
+  }
   renderHaupt();
 }
 document.addEventListener('focusout', () => {
@@ -158,7 +189,8 @@ const fehlertext = (e) => {
 
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
 const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Nährstoffe']];
-const istEinst = () => EINST_TABS.some(([k]) => k === z.tab);
+const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);
+const istEinst = () => einstTabs().some(([k]) => k === z.tab);
 
 function markiereKopf() {
   const an = (id, aktiv) => { const el = document.getElementById(id); if (el) el.classList.toggle('aktiv-kopf', aktiv); };
@@ -193,10 +225,11 @@ function renderHaupt() {
       <div class="leiste"><span class="klein">Darstellung</span><span class="ansicht">
         <button data-aktion="ansicht" data-wert="dunkel" class="${document.documentElement.dataset.ansicht !== 'hell' ? 'an' : ''}">Dunkel</button>
         <button data-aktion="ansicht" data-wert="hell" class="${document.documentElement.dataset.ansicht === 'hell' ? 'an' : ''}">Hell</button></span></div>
-      <nav class="tabs">${EINST_TABS.map(([k, t]) => `<button data-tab="${k}" class="${z.tab === k ? 'aktiv' : ''}">${t}</button>`).join('')}</nav>`;
+      <nav class="tabs">${einstTabs().map(([k, t]) => `<button data-tab="${k}" class="${z.tab === k ? 'aktiv' : ''}">${t}</button>`).join('')}</nav>`;
     if (z.tab === 'lampen') html += tabLampen();
     if (z.tab === 'wasser') html += tabWasser();
     if (z.tab === 'grundwerte') html += tabGrundwerte();
+    if (z.tab === 'nutzer') html += tabNutzer();
     appEl.innerHTML = html;
     return;
   }
@@ -705,6 +738,28 @@ function tabLampen() {
     <div class="knopfreihe"><button class="zweit" data-aktion="lampe-neu">+ Neue Lampe</button></div>`;
 }
 
+function tabNutzer() {
+  const datum = (t) => (t ? new Date(t).toLocaleDateString('de-DE') : '');
+  const anfragen = z.anfragen.map((a) => `<div class="eintrag">
+      <div><span class="datum">${esc(a.email)}</span> <span class="klein">angefragt am ${datum(a.zeit)}</span></div>
+      <div class="knoepfe"><button class="mini voll" data-aktion="freischalten" data-email="${esc(a.email)}" data-id="${esc(a.id)}">Freischalten</button>
+        <button class="mini zweit-mini" data-aktion="ablehnen" data-id="${esc(a.id)}">Ablehnen</button></div>
+    </div>`).join('');
+  const freigaben = z.freigaben.map((f) => `<div class="eintrag">
+      <div><span class="datum">${esc(f.email)}</span> <span class="klein">seit ${datum(f.zeit)}</span></div>
+      <div><button class="link-knopf klein" data-aktion="sperren" data-email="${esc(f.email)}">Sperren</button></div>
+    </div>`).join('');
+  return `<div class="karte"><h2 style="margin-top:0">Offene Anfragen</h2>
+      ${anfragen || '<p class="klein">Keine offenen Anfragen.</p>'}</div>
+    <div class="karte"><h2 style="margin-top:0">Freigeschaltet</h2>
+      ${freigaben || '<p class="klein">Außer dir ist noch niemand freigeschaltet.</p>'}
+      <form data-form="nutzer" id="nutzerform" class="leiste" style="margin-top:12px">
+        <input name="email" type="email" placeholder="E-Mail direkt freischalten" required>
+        <button type="submit">Hinzufügen</button>
+      </form>
+      <p class="klein">Neue Nutzer öffnen die App und tippen auf „Konto erstellen“. Danach erscheinen sie oben als Anfrage. Du als Admin brauchst keinen Eintrag.</p></div>`;
+}
+
 function tabFeedback() {
   const arten = ['Fehler', 'Wunsch', 'Frage', 'Sonstiges'];
   let liste = '';
@@ -844,6 +899,11 @@ appEl.addEventListener('submit', async (ev) => {
     return;
   }
 
+  if (form.id === 'nutzerform') {
+    const email = (fd.get('email') || '').trim();
+    if (email) z.store.freischalten(email, null);
+    render(true); return;
+  }
   if (form.id === 'feedbackform') {
     const text = (fd.get('text') || '').trim();
     if (!text) return;
@@ -1049,6 +1109,9 @@ appEl.addEventListener('click', async (ev) => {
     render(true); return;
   }
   if (a === 'ansicht') { setzeAnsicht(k.dataset.wert); render(true); return; }
+  if (a === 'freischalten') { z.store.freischalten(k.dataset.email, k.dataset.id); render(true); return; }
+  if (a === 'ablehnen') { if (confirm('Anfrage ablehnen?')) { z.store.anfrageWeg(k.dataset.id); render(true); } return; }
+  if (a === 'sperren') { if (confirm(`Zugang für ${k.dataset.email} sperren? Die Daten bleiben erhalten.`)) { z.store.sperren(k.dataset.email); render(true); } return; }
   if (a === 'fb-erledigt') {
     const f = z.feedback.find((x) => x.id === k.dataset.id);
     if (f) z.store.saveFeedback({ ...f, erledigt: !f.erledigt });
