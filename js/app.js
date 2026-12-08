@@ -63,7 +63,7 @@ async function start() {
   window.addEventListener('offline', zeigeSync);
   try {
     z.store = firebaseConfig
-      ? await firebaseStore(firebaseConfig, (s) => { z.sync = s; zeigeSync(); })
+      ? await firebaseStore(firebaseConfig, (s) => { z.sync = s.fehler ? { ...z.sync, ...s } : { ...s, fehler: z.sync && z.sync.fehler }; zeigeSync(); })
       : lokalerStore();
   } catch (e) {
     console.error(e);
@@ -155,6 +155,7 @@ function zeigeSync() {
   if (!z.store) return;
   let text, art;
   if (z.store.modus === 'demo') { text = 'Demo-Modus'; art = 'demo'; }
+  else if (z.sync.fehler) { text = `Speichern fehlgeschlagen (${z.sync.fehler}). Bitte Seite neu laden.`; art = 'fehler'; }
   else if (!navigator.onLine) { text = 'Offline – wird später abgeglichen'; art = 'offline'; }
   else if (z.sync.ausstehend) { text = 'Wird gespeichert …'; art = 'speichert'; }
   else { text = 'Synchronisiert'; art = 'ok'; }
@@ -395,8 +396,8 @@ function duengerFrage() {
     const d = (z.grundwerte && z.grundwerte.duenger) || {};
     z.vorratEntwurf = Object.fromEntries(DUENGER_LISTE.map(([k]) => [k, !!d[k]]));
   }
-  return `<div class="karte frage-karte"><h1>Welche Dünger hast du?</h1>
-    <p>Hakaphos Blau, Hakaphos Rot und MKP braucht die App immer. Hak an, was du <b>zusätzlich</b> zu Hause hast. Die App stellt dann für jeden Grow das Passende ein und rechnet die Mengen danach.</p>
+  return `<div class="karte frage-karte"><h1>Welche Dünger besitzt du neben Hakaphos Blau, Hakaphos Rot und MKP?</h1>
+    <p>Hak an, was du davon zu Hause hast. Die App stellt dann für jeden Grow das Passende ein und rechnet die Mengen danach.</p>
     ${DUENGER_LISTE.map(([k, name]) => `<label class="check"><input type="checkbox" data-aktion="vorrat-entwurf" data-duenger="${k}" ${z.vorratEntwurf[k] ? 'checked' : ''}>${esc(name)}</label>`).join('')}
     <p class="klein">Nichts davon? Dann einfach so bestätigen. Ändern kannst du das später unter Einstellungen → Dünger.</p>
     <div class="knopfreihe"><button data-aktion="vorrat-fertig">Passt so</button></div></div>`;
@@ -798,7 +799,15 @@ function growFormular(g, neu) {
 function tabWasser() {
   const w = z.wasser || {};
   const ww = P.wasserWirksam(z.wasser);
-  const f = (id, name, wert, typ = 'text') => `<div><label for="${id}">${name}</label><input id="${id}" name="${id}" ${typ === 'text' ? 'inputmode="decimal"' : `type="${typ}"`} value="${esc(typ === 'text' ? zahl(wert) : (wert || ''))}"></div>`;
+  // Solange etwas eingetippt und noch nicht gespeichert ist, zeigt das Formular den Entwurf, nicht den Stand vom Server
+  const ent = z.wasserEntwurf;
+  const f = (id, name, wert, typ = 'text') => `<div><label for="${id}">${name}</label><input id="${id}" name="${id}" ${typ === 'text' ? 'inputmode="decimal"' : `type="${typ}"`} value="${esc(ent && ent[id] !== undefined ? ent[id] : (typ === 'text' ? zahl(wert) : (wert || '')))}"></div>`;
+  const st = z.wasserStatus;
+  const statusZeile = ent ? '<span class="speicherstatus offen">Noch nicht gespeichert</span>'
+    : st === 'speichert' ? '<span class="speicherstatus">Wird gespeichert …</span>'
+    : st === 'ok' ? '<span class="speicherstatus gut">✓ Gespeichert und auf allen Geräten verfügbar</span>'
+    : st === 'wartet' ? '<span class="speicherstatus offen">Auf diesem Gerät gespeichert, aber noch nicht beim Server angekommen. App offen lassen, bis hier ✓ steht.</span>'
+    : st === 'fehler' ? '<span class="speicherstatus fehlt">Speichern fehlgeschlagen. Bitte noch einmal versuchen.</span>' : '';
   const zieleNutzer = (z.grundwerte && z.grundwerte.ziele && z.grundwerte.ziele.photo) || {};
   const vorschau = Object.entries(P.STANDARD_ZIELE.photo).filter(([, v]) => v.ca).map(([k, v]) => {
     const ca = (zieleNutzer[k] && zieleNutzer[k].ca) ?? v.ca;
@@ -813,9 +822,9 @@ function tabWasser() {
       ${f('ecUs', 'Leitfähigkeit (µS/cm)', w.ec ? Math.round(w.ec * 1000) : '')}${f('kh', 'Karbonathärte (°dH)', w.kh)}
       ${f('ph', 'pH-Wert', w.ph)}${f('stand', 'Stand der Analyse', w.stand, 'date')}
     </div>
-    <label for="quelle">Wasserversorger / Gebiet</label><input id="quelle" name="quelle" value="${esc(w.quelle || '')}">
+    <label for="quelle">Wasserversorger / Gebiet</label><input id="quelle" name="quelle" value="${esc(ent && ent.quelle !== undefined ? ent.quelle : (w.quelle || ''))}">
     <p class="klein">Keine Karbonathärte angegeben? Säurekapazität bis pH 4,3 (mmol/l) × 2,8 = °dH. Oder Hydrogencarbonat (mg/l) ÷ 21,8 = °dH.</p>
-    <div class="knopfreihe"><button type="submit">Speichern</button></div>
+    <div class="knopfreihe"><button type="submit">Wasserwerte speichern</button>${statusZeile}</div>
   </form>
   <div class="karte"><h2 style="margin-top:0">Was das für die Düngung heißt</h2>
     <p>Calcinit wird so dosiert, dass Wasser plus Calcinit das Calcium-Ziel der Phase erreicht. Mit ${ww.eigen ? 'deinen Werten' : 'der Annahme'} (${zahl(ww.ca)} mg/l Calcium), bei voller Menge:</p>
@@ -1245,13 +1254,22 @@ appEl.addEventListener('submit', async (ev) => {
 
   if (form.id === 'wasserform') {
     const us = zahlAus(fd.get('ecUs'));
-    z.store.saveWasser({
+    const gespeichert = z.store.saveWasser({
       ca: zahlAus(fd.get('ca')), mg: zahlAus(fd.get('mg')),
       ec: us === null ? null : Math.round(us) / 1000,
       kh: zahlAus(fd.get('kh')), ph: zahlAus(fd.get('ph')),
       stand: fd.get('stand') || '', quelle: (fd.get('quelle') || '').trim(),
     });
+    z.wasserEntwurf = null;
+    z.wasserStatus = 'speichert';
     z.meldung = null;
+    if (document.activeElement) document.activeElement.blur();
+    render(true);
+    // Nach 6 Sekunden ohne Bestätigung vom Server Bescheid geben, aber weiter warten
+    const zeit = setTimeout(() => { if (z.wasserStatus === 'speichert') { z.wasserStatus = 'wartet'; render(true); } }, 6000);
+    const ok = await Promise.resolve(gespeichert);
+    clearTimeout(zeit);
+    z.wasserStatus = ok === false ? 'fehler' : 'ok';
     render(true);
     return;
   }
@@ -1265,6 +1283,20 @@ appEl.addEventListener('submit', async (ev) => {
     }
     z.store.saveGrundwerte({ ...(z.grundwerte || {}), ziele });
     render(true);
+  }
+});
+
+appEl.addEventListener('input', (ev) => {
+  const form = ev.target.closest && ev.target.closest('#wasserform');
+  if (!form) return;
+  const neu = !z.wasserEntwurf;
+  z.wasserEntwurf = Object.fromEntries(new FormData(form).entries());
+  z.wasserStatus = null;
+  if (neu) {
+    const knopfreihe = form.querySelector('.knopfreihe');
+    const alt = knopfreihe && knopfreihe.querySelector('.speicherstatus');
+    if (alt) alt.remove();
+    if (knopfreihe) knopfreihe.insertAdjacentHTML('beforeend', '<span class="speicherstatus offen">Noch nicht gespeichert</span>');
   }
 });
 
@@ -1343,7 +1375,7 @@ appEl.addEventListener('click', async (ev) => {
     try { await z.store.bestaetigungSenden(); z.bestaetigungGesendet = true; } catch (e) { console.warn(e); }
     render(true); return;
   }
-  if (a === 'abmelden') { z.store.abmelden(); return; }
+  if (a === 'abmelden') { abmeldenSicher(); return; }
   if (a === 'aktion-ende') { z.aktion = null; z.loginModus = 'anmelden'; render(true); return; }
   if (a === 'neu') { z.neuerGrow = true; render(true); return; }
   if (a === 'abbrechen-neu') { z.neuerGrow = false; render(true); return; }
@@ -1487,7 +1519,14 @@ appEl.addEventListener('click', async (ev) => {
   }
 });
 
-abmeldenEl.addEventListener('click', () => z.store && z.store.abmelden());
+abmeldenEl.addEventListener('click', () => z.store && abmeldenSicher());
+// Vor dem Abmelden warnen, wenn noch etwas nicht beim Server angekommen ist
+function abmeldenSicher() {
+  if (z.wasserEntwurf && !confirm('Deine Wasserwerte sind noch nicht gespeichert. Trotzdem abmelden?')) return;
+  if (z.sync && z.sync.ausstehend && !confirm('Es sind noch nicht alle Änderungen beim Server angekommen. Trotzdem abmelden?')) return;
+  z.wasserEntwurf = null; z.wasserStatus = null;
+  z.store.abmelden();
+}
 const fbEl = document.getElementById('feedback');
 if (fbEl) fbEl.addEventListener('click', () => {
   if (!z.user) return;

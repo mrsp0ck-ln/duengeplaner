@@ -29,7 +29,12 @@ export async function firebaseStore(config, onStatus) {
     ausstehend: snap.metadata.hasPendingWrites,
   });
   // Schreibvorgänge nicht abwarten: offline werden sie erst später bestätigt.
-  const schreib = (p) => p.catch((err) => console.error('Speichern fehlgeschlagen', err));
+  // Liefert true, sobald der Server das Speichern bestätigt hat, sonst false.
+  const schreib = (p) => p.then(() => true).catch((err) => {
+    console.error('Speichern fehlgeschlagen', err);
+    onStatus && onStatus({ fehler: (err && err.code) || 'unbekannt' });
+    return false;
+  });
 
   return {
     modus: 'firebase',
@@ -171,7 +176,7 @@ export async function firebaseStore(config, onStatus) {
       }, onFehler);
     },
     saveWasser(w) {
-      schreib(fs.setDoc(fs.doc(db, pfad('einstellungen', 'wasser')), w));
+      return schreib(fs.setDoc(fs.doc(db, pfad('einstellungen', 'wasser')), w));
     },
   };
 }
@@ -253,6 +258,6 @@ export function lokalerStore() {
     saveLicht(l) { daten.licht = l; speichern(); },
     onMesswerte(cb) { return abo(() => cb(daten.messwerte || {})); },
     saveMesswerte(m) { daten.messwerte = m; speichern(); },
-    saveWasser(w) { daten.wasser = w; speichern(); },
+    saveWasser(w) { daten.wasser = w; speichern(); return Promise.resolve(true); },
   };
 }

@@ -255,3 +255,8 @@ tr.aktuell td.c-mg { background: var(--s-mg); }
 .frage-karte { border: 2px solid var(--gruen); }
 .frage-karte label.check { display: block; margin: 8px 0; }
 p.tipp { margin: 4px 4px 14px; }
+.punkt.fehler { background: #ff6b6b; } .sync:has(.punkt.fehler) .synctext { color: #ffb3b3; }
+.speicherstatus { font-size: 13px; align-self: center; }
+.speicherstatus.offen { color: #e0a43a; font-weight: 600; }
+.speicherstatus.gut { color: var(--gruen); font-weight: 600; }
+.speicherstatus.fehlt { color: #e05a5a; font-weight: 600; }
