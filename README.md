@@ -25,7 +25,7 @@ Ohne Einrichtung läuft die App im **Demo-Modus**: ohne Login, Daten nur auf dem
 1. <https://console.firebase.google.com> öffnen, mit dem Google-Konto anmelden, **Projekt erstellen**, Name z. B. `duengeplaner`. Google Analytics wird nicht gebraucht.
 2. **Build → Authentication → Jetzt starten**, unter Anmeldeanbieter **E-Mail/Passwort** aktivieren.
 3. **Build → Firestore Database → Datenbank erstellen**, Standort `europe-west3 (Frankfurt)`, **Produktionsmodus**.
-4. In Firestore den Reiter **Regeln** öffnen, den Inhalt von `firestore.rules` aus diesem Repository einfügen, die drei Beispiel-Adressen durch die echten E-Mail-Adressen ersetzen (klein geschrieben) und **Veröffentlichen**. Weitere Personen später einfach in die Liste aufnehmen.
+4. In Firestore den Reiter **Regeln** öffnen, den Inhalt von `firestore.rules` einfügen, `admin@example.com` durch deine eigene E-Mail-Adresse ersetzen (klein geschrieben) und **Veröffentlichen**. Weitere Nutzer schaltest du danach in der App frei: **Einstellungen → Nutzer**.
 5. **Projekteinstellungen** (Zahnrad) → **Meine Apps** → Web-Symbol `</>` → App-Name eingeben → **App registrieren**. Den angezeigten Block `firebaseConfig = { … }` kopieren.
 6. **Authentication → Einstellungen → Autorisierte Domains → Domain hinzufügen:** `DEINNAME.github.io` (dein GitHub-Benutzername)
 
@@ -33,7 +33,7 @@ Ohne Einrichtung läuft die App im **Demo-Modus**: ohne Login, Daten nur auf dem
 
 In diesem Repository `js/firebase-config.js` öffnen, auf den Stift klicken und `export const firebaseConfig = null;` durch den kopierten Block ersetzen, also `export const firebaseConfig = { apiKey: "…", … };`. Speichern mit **Commit changes**.
 
-Darunter bei `adminEmail` deine eigene E-Mail-Adresse eintragen (klein geschrieben). Nur diese Adresse sieht im Bereich Feedback, was die anderen geschrieben haben. Dieselbe Adresse in `firestore.rules` statt `admin@example.com` eintragen.
+Wer das Feedback lesen darf, steht nur in den Firestore-Regeln (`admin@example.com` ersetzen). E-Mail-Adressen gehören nicht in Dateien auf GitHub, denn das Repository ist öffentlich: Die echten Adressen nur in der Firebase-Konsole eintragen.
 
 Die Werte in der Konfiguration sind nicht geheim. Geschützt werden die Daten durch Login und Regeln.
 
@@ -44,7 +44,7 @@ Nach ein, zwei Minuten läuft die App unter `https://DEINNAME.github.io/duengepl
 
 ### 4. Konten anlegen
 
-Jede Person öffnet die App, gibt E-Mail und Passwort ein und tippt **Konto erstellen**. Speichern klappt nur für Adressen, die in den Regeln stehen.
+Jede Person öffnet die App, gibt E-Mail und Passwort ein und tippt **Konto erstellen**. Sie sieht dann „Zugang wartet auf Freischaltung“. Du findest die Anfrage unter **Einstellungen → Nutzer** und klickst **Freischalten**. Dort kannst du Zugänge auch wieder sperren.
 
 ### 5. Auf dem Handy installieren
 

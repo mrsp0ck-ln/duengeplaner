@@ -2,27 +2,39 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Wer die App benutzen darf. E-Mail-Adressen klein schreiben.
-    function freigeschaltet() {
-      return request.auth != null
-        && request.auth.token.email.lower() in [
-          'person1@example.com',
-          'person2@example.com',
-          'person3@example.com'
-        ];
-    }
-
+    // Deine eigene E-Mail-Adresse (klein geschrieben): Admin, darf Nutzer freischalten und Feedback lesen.
     function admin() {
-      return request.auth != null && request.auth.token.email.lower() == 'admin@example.com';
+      return request.auth != null
+        && request.auth.token.email.lower() == 'admin@example.com';
     }
 
-    // Feedback: jeder Freigeschaltete darf schreiben, nur der Admin lesen, ändern und löschen.
+    // Freigeschaltet ist, wer in der Sammlung "freigaben" steht (das machst du in der App unter Einstellungen → Nutzer).
+    function freigeschaltet() {
+      return request.auth != null && (admin()
+        || exists(/databases/$(database)/documents/freigaben/$(request.auth.token.email.lower())));
+    }
+
+    // Freigaben: jeder darf nur nachsehen, ob er selbst freigeschaltet ist; ändern darf nur der Admin.
+    match /freigaben/{email} {
+      allow read: if admin() || (request.auth != null && request.auth.token.email.lower() == email);
+      allow write: if admin();
+    }
+
+    // Anfragen: jeder Angemeldete darf für sich selbst eine Anfrage stellen.
+    match /anfragen/{uid} {
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.email == request.auth.token.email.lower();
+      allow read: if admin() || (request.auth != null && request.auth.uid == uid);
+      allow delete: if admin();
+    }
+
+    // Feedback: Freigeschaltete schreiben, nur der Admin liest.
     match /feedback/{id} {
       allow create: if freigeschaltet() && request.resource.data.uid == request.auth.uid;
       allow read, update, delete: if admin();
     }
 
-    // Jeder sieht und ändert nur seine eigenen Daten.
+    // Eigene Daten: jeder sieht und ändert nur seine eigenen.
     match /users/{uid}/{dokument=**} {
       allow read, write: if freigeschaltet() && request.auth.uid == uid;
     }
