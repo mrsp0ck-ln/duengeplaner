@@ -150,7 +150,7 @@ function renderHaupt() {
 
   if (zeigeNeu) {
     html += `<h1>Neuer Grow</h1>` + growFormular({
-      typ: 'photo', bluetedauer: P.BLUETEDAUER.photo.standard, calcium: 'calcinit', kanne: 5, umtopf: heute(),
+      typ: 'photo', bluetedauer: P.BLUETEDAUER.photo.standard, calcium: 'calcinit', kanne: 5, start: heute(),
     }, true);
     appEl.innerHTML = html;
     return;
@@ -181,9 +181,14 @@ function wasserHinweis() {
 function tabHeute(grow) {
   const s = P.status(grow, z.grundwerte, heute(), z.wasser);
   let h = wasserHinweis();
-  if (s.zustand === 'keinDatum') return h + `<div class="karte">Trag im Reiter <button class="link-knopf" data-tab="grow">Grow</button> das Datum des Umtopfens ein.</div>`;
+  if (s.zustand === 'keinDatum') return h + `<div class="karte">Trag im Reiter <button class="link-knopf" data-tab="grow">Grow</button> das Startdatum ein.</div>`;
   const e = s.plan.eckdaten;
-  if (s.zustand === 'vorUmtopfen') return h + `<div class="karte"><div class="phase">Noch nicht umgetopft</div><p>Umtopfen in den Endtopf in ${s.tageBis} Tag(en), am ${P.datumDe(grow.umtopf)}.</p></div>`;
+  if (s.zustand === 'anzucht') {
+    return h + `<div class="karte"><div class="phase">Anzucht im Zwischentopf</div><div class="woche">Tag ${s.tag}</div>
+      <p>Lightmix ist vorgedüngt, meist reicht Wasser mit pH 6,2–6,5. Werden die Blätter hell, schwach mit Hakaphos Blau düngen: 2 ml/L (${zahl(2 * (Number(grow.kanne) || 5))} ml je ${zahl(Number(grow.kanne) || 5)} L), ohne Calcium.</p>
+      <p class="klein">Umtopfen in den Endtopf, wenn die Wurzeln 3–4 Tage unten sichtbar sind.</p>
+      <div class="knopfreihe"><button data-aktion="gabe">Gabe eintragen</button></div></div>` + meldeKarte(grow);
+  }
   if (s.zustand === 'ernte') return h + `<div class="karte"><div class="phase">Erntezeit</div><p>Die geplante Blütezeit ist vorbei (Ernte ca. ${P.datumDe(P.isoAus(e.ernte))}).</p></div>`;
 
   const ph = s.phase;
@@ -224,45 +229,71 @@ function tabHeute(grow) {
       <div>Calcium in Lösung<b>ca. ${ph.loesung.ca} mg/l</b></div>
       <div>Magnesium in Lösung<b>ca. ${ph.loesung.mg} mg/l</b></div>` : ''}
     </div>
-    <p>${esc(ph.hinweis)} ${esc(P.phHinweis(P.wasserWirksam(z.wasser).kh))}</p>
-    ${ph.loesung.istGabe ? `<p class="klein">Reihenfolge: Wasser, Hakaphos und MKP, umrühren, dann ${caName(ph.calcium)}, umrühren, EC messen, zuletzt pH einstellen.</p>` : ''}
+    <p>${esc(ph.hinweis)}</p>
+    <p class="klein">${esc(P.phHinweis(z.wasser && z.wasser.kh))}</p>
+    ${ph.loesung.istGabe ? `<p class="klein">Reihenfolge: Leitungswasser, Hakaphos und MKP, umrühren, dann ${caName(ph.calcium)}, umrühren. Jetzt EC und pH messen, erst danach den pH bei Bedarf senken.</p>` : ''}
     ${geschaetzt.length ? `<p class="klein">Geschätzt, weil noch nicht eingetragen: ${geschaetzt.join(' und ')}.</p>` : ''}
     ${letzteHtml}
     <div class="knopfreihe"><button data-aktion="gabe">Gabe eintragen</button></div>
-  </div>`;
+  </div>` + meldeKarte(grow);
+}
+
+// Umstellung auf 12/12 bzw. erste Blütenansätze melden, sobald es so weit ist.
+function meldeKarte(grow) {
+  let feld = null, frage = '', text = '';
+  if (!grow.umtopf) {
+    feld = 'umtopf'; frage = 'In den Endtopf umgetopft?';
+    text = 'Ab diesem Tag zählen die Wachstumswochen. Die ersten zwei Wochen gibt es nur Wasser, danach Hakaphos Blau.';
+  } else if (grow.typ !== 'auto' && !grow.umstellung) {
+    feld = 'umstellung'; frage = 'Auf 12/12 umgestellt?';
+    text = 'Trag den Tag ein, an dem du das Licht umgestellt hast. Ab dann rechnet der Plan mit der Übergangsphase (Hakaphos Rot).';
+  } else if (!grow.bluete) {
+    feld = 'bluete'; frage = 'Erste Blütenansätze zu sehen?';
+    text = 'Ab diesem Tag zählt Blütewoche 1, und daraus ergibt sich der Erntetermin.';
+  }
+  if (!feld) return '';
+  return `<form class="karte" data-form="melden" id="meldeform" data-feld="${feld}">
+    <h2 style="margin-top:0">${frage}</h2>
+    <p class="klein">${text}</p>
+    <div class="leiste"><input type="date" name="datum" value="${heute()}" required><button type="submit">Melden</button></div>
+  </form>`;
 }
 
 const kurz = (iso) => P.datumDe(iso).slice(0, 6);
 
 function tabPlan(grow) {
-  const p = P.plan(grow, z.grundwerte, z.wasser);
-  if (!p) return `<div class="karte">Erst das Datum des Umtopfens eintragen.</div>`;
   const t = P.tagAus(heute());
+  const p = P.plan(grow, z.grundwerte, z.wasser, t);
+  if (!p) return `<div class="karte">Erst das Startdatum eintragen.</div>`;
   const kanne = zahl(Number(grow.kanne) || 5);
   const ca = caName(grow.calcium);
-  const zeilen = p.phasen.map((ph) => {
-    const aktuell = !ph.entfaellt && t >= ph.von && t <= ph.bis;
-    const v = (x) => (x ? zahl(x) : '–');
-    return `<tr class="${aktuell ? 'aktuell' : ''} ${ph.entfaellt ? 'entfaellt' : ''}">
-      <td>${esc(ph.name)}${ph.entfaellt ? ' (entfällt)' : ''}<br><span class="klein">${kurz(ph.vonIso)} – ${kurz(ph.bisIso)}</span></td>
-      <td class="zahl">${v(ph.proKanne.blau)}</td><td class="zahl">${v(ph.proKanne.rot)}</td>
-      <td class="zahl">${v(ph.proKanne.mkp)}</td><td class="zahl">${v(ph.proKanne.calcium)}</td>
-      <td class="zahl">${ph.ec}</td></tr>`;
-  }).join('');
   const e = p.eckdaten;
+  const v = (x) => (x ? zahl(x) : '–');
+  const anzucht = e.u > e.start ? `<tr class="${t < e.u ? 'aktuell' : ''}">
+      <td>Anzucht (Zwischentopf)<br><span class="klein">${kurz(P.isoAus(e.start))} – ${kurz(P.isoAus(e.u - 1))}${e.uGeschaetzt ? ' (offen)' : ''}</span></td>
+      <td class="zahl">(${zahl(2 * (Number(grow.kanne) || 5))})</td><td class="zahl">–</td><td class="zahl">–</td><td class="zahl">–</td><td class="zahl">–</td></tr>` : '';
+  const zeilen = anzucht + P.wochen(p).map((w) => {
+    const aktuell = t >= w.von && t <= w.bis;
+    const tage = w.bis - w.von + 1;
+    return `<tr class="${aktuell ? 'aktuell' : ''}">
+      <td>${esc(w.name)}<br><span class="klein">${kurz(w.vonIso)} – ${kurz(w.bisIso)}${tage < 7 ? ` (${tage} Tag${tage === 1 ? '' : 'e'})` : ''}</span></td>
+      <td class="zahl">${v(w.proKanne.blau)}</td><td class="zahl">${v(w.proKanne.rot)}</td>
+      <td class="zahl">${v(w.proKanne.mkp)}</td><td class="zahl">${v(w.proKanne.calcium)}</td>
+      <td class="zahl">${w.ec}</td></tr>`;
+  }).join('');
   return wasserHinweis() + `<div class="karte">
     <h1>Düngeplan</h1>
-    <p class="klein">Mengen in ml Stammlösung (100 g/L) je Kanne mit ${kanne} L. Die aktuelle Phase ist markiert.</p>
+    <p class="klein">Mengen in ml Stammlösung (100 g/L) je Kanne mit ${kanne} L. Die aktuelle Woche ist markiert. In Klammern: nur bei Bedarf.</p>
     <div class="tabelle-huelle"><table>
       <thead><tr><th>Abschnitt</th><th class="zahl">Blau</th><th class="zahl">Rot</th><th class="zahl">MKP</th><th class="zahl">${ca}</th><th class="zahl">EC-Ziel</th></tr></thead>
       <tbody>${zeilen}</tbody></table></div>
-    ${e.sGeschaetzt || e.bGeschaetzt ? `<p class="klein">Daten mit Schätzung: ${[e.sGeschaetzt ? '12/12 = Umtopfen + 4 Wochen' : '', e.bGeschaetzt ? (e.typ === 'photo' ? 'Blütenansätze = 12/12 + 10 Tage' : 'Blütenansätze = Umtopfen + 14 Tage') : ''].filter(Boolean).join(', ')}. Trag die echten Daten im Reiter Grow ein, dann verschiebt sich der Plan.</p>` : ''}
+    ${e.uGeschaetzt || e.sGeschaetzt || e.bGeschaetzt ? `<p class="klein">Vorschau mit angenommenen Tagen: ${[e.uGeschaetzt ? 'Umtopfen frühestens morgen' : '', e.sGeschaetzt ? '12/12 vier Wochen nach dem Umtopfen' : '', e.bGeschaetzt ? (e.typ === 'photo' ? 'Blütenansätze 10 Tage nach 12/12' : 'Blütenansätze 2 Wochen nach dem Umtopfen') : ''].filter(Boolean).join(', ')}. Sobald du die echten Tage im Reiter Heute meldest, rückt der Plan an die richtige Stelle.</p>` : ''}
   </div>`;
 }
 
 function vorschlag(grow, datum) {
   const s = P.status(grow, z.grundwerte, datum, z.wasser);
-  if (s.zustand !== 'laeuft') return { blau: 0, rot: 0, mkp: 0, calcium: 0, phase: s.zustand === 'ernte' ? 'nach Ernte' : 'vor dem Umtopfen' };
+  if (s.zustand !== 'laeuft') return { blau: 0, rot: 0, mkp: 0, calcium: 0, phase: s.zustand === 'ernte' ? 'nach Ernte' : 'Anzucht' };
   return { ...s.phase.proKanne, phase: s.phase.name };
 }
 
@@ -332,11 +363,12 @@ function growFormular(g, neu) {
         ${dauer.optionen.map((w) => `<option value="${w}" ${Number(g.bluetedauer) === w ? 'selected' : ''}>${w} Wochen</option>`).join('')}</select></div>
     </div>
     <div class="raster">
-      <div><label for="umtopf">Umtopfen in den Endtopf</label><input id="umtopf" name="umtopf" type="date" value="${esc(g.umtopf || '')}" required></div>
-      ${typ === 'photo' ? `<div><label for="umstellung">Umstellung auf 12/12</label><input id="umstellung" name="umstellung" type="date" value="${esc(g.umstellung || '')}"></div>` : ''}
-      <div><label for="bluete">Erste Blütenansätze (= Blütewoche 1)</label><input id="bluete" name="bluete" type="date" value="${esc(g.bluete || '')}"></div>
+      <div><label for="start">Start (Steckling gesetzt bzw. Keimung)</label><input id="start" name="start" type="date" value="${esc(g.start || g.umtopf || '')}" required></div>
+      ${!neu ? `<div><label for="umtopf">Umtopfen in den Endtopf</label><input id="umtopf" name="umtopf" type="date" value="${esc(g.umtopf || '')}"></div>` : ''}
+      ${!neu && typ === 'photo' ? `<div><label for="umstellung">Umstellung auf 12/12</label><input id="umstellung" name="umstellung" type="date" value="${esc(g.umstellung || '')}"></div>` : ''}
+      ${!neu ? `<div><label for="bluete">Erste Blütenansätze (= Blütewoche 1)</label><input id="bluete" name="bluete" type="date" value="${esc(g.bluete || '')}"></div>` : ''}
     </div>
-    <p class="klein">Leere Daten werden geschätzt und lassen sich später nachtragen.</p>
+    <p class="klein">${neu ? (typ === 'photo' ? 'Umtopfen, Umstellung auf 12/12 und erste Blütenansätze meldest du später im Reiter Heute, sobald es so weit ist.' : 'Umtopfen und erste Blütenansätze meldest du später im Reiter Heute, sobald es so weit ist.') : 'Hier lassen sich alle Daten nachträglich korrigieren.'}</p>
     <div class="raster">
       <div><label for="calcium">Calcium-Quelle</label><select id="calcium" name="calcium">
         <option value="calcinit" ${g.calcium !== 'calmag' ? 'selected' : ''}>Calcinit</option>
@@ -431,9 +463,10 @@ appEl.addEventListener('submit', async (ev) => {
       name: (fd.get('name') || '').trim(),
       typ,
       bluetedauer: Number(fd.get('bluetedauer')) || P.BLUETEDAUER[typ].standard,
-      umtopf: fd.get('umtopf') || '',
-      umstellung: typ === 'photo' ? (fd.get('umstellung') || '') : '',
-      bluete: fd.get('bluete') || '',
+      start: fd.get('start') || '',
+      umtopf: fd.get('umtopf') ?? alt.umtopf ?? '',
+      umstellung: typ === 'photo' ? (fd.get('umstellung') ?? alt.umstellung ?? '') : '',
+      bluete: fd.get('bluete') ?? alt.bluete ?? '',
       calcium: fd.get('calcium'),
       kanne: zahlAus(fd.get('kanne')) || 5,
       abgeschlossen: neu ? false : fd.get('abgeschlossen') === 'on',
@@ -443,6 +476,14 @@ appEl.addEventListener('submit', async (ev) => {
     z.neuerGrow = false;
     if (neu) { z.tab = 'heute'; merke('tab', 'heute'); waehleGrow(id); }
     else render(true);
+    return;
+  }
+
+  if (form.id === 'meldeform') {
+    const grow = aktuellerGrow();
+    const datum = fd.get('datum');
+    if (grow && datum) z.store.saveGrow({ ...grow, [form.dataset.feld]: datum });
+    render(true);
     return;
   }
 

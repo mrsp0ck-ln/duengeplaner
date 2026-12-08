@@ -10,18 +10,18 @@ export const STANDARD_GRUNDWERTE = {
   photo: {
     w12:         { blau: 0, rot: 0, mkp: 0, caZiel: 0 },
     wachstum:    { blau: 5, rot: 0, mkp: 0, caZiel: 80 },
-    uebergang:   { blau: 0, rot: 6, mkp: 0, caZiel: 100 },
-    bluete13:    { blau: 0, rot: 7, mkp: 0, caZiel: 100 },
-    hauptbluete: { blau: 0, rot: 8, mkp: 2, caZiel: 80 },
-    runter:      { blau: 0, rot: 4, mkp: 0, caZiel: 60 },
+    uebergang:   { blau: 0, rot: 4, mkp: 0, caZiel: 100 },
+    bluete13:    { blau: 0, rot: 5, mkp: 0, caZiel: 100 },
+    hauptbluete: { blau: 0, rot: 5, mkp: 1, caZiel: 80 },
+    runter:      { blau: 0, rot: 2, mkp: 0, caZiel: 60 },
     wasser:      { blau: 0, rot: 0, mkp: 0, caZiel: 0 },
   },
   auto: {
     w1:          { blau: 0, rot: 0, mkp: 0, caZiel: 0 },
     wachstum:    { blau: 4, rot: 0, mkp: 0, caZiel: 80 },
-    bluete12:    { blau: 0, rot: 5, mkp: 0, caZiel: 90 },
-    hauptbluete: { blau: 0, rot: 6, mkp: 1, caZiel: 80 },
-    runter:      { blau: 0, rot: 3, mkp: 0, caZiel: 60 },
+    bluete12:    { blau: 0, rot: 3, mkp: 0, caZiel: 90 },
+    hauptbluete: { blau: 0, rot: 4, mkp: 1, caZiel: 80 },
+    runter:      { blau: 0, rot: 2, mkp: 0, caZiel: 60 },
     wasser:      { blau: 0, rot: 0, mkp: 0, caZiel: 0 },
   },
 };
@@ -96,24 +96,29 @@ export function datumDe(iso) {
   return `${t}.${m}.${j}`;
 }
 
-// Wirksame Eckdaten eines Grows, fehlende Daten werden geschätzt.
-export function eckdaten(grow) {
-  const u = tagAus(grow.umtopf);
-  if (u === null) return null;
+// Wirksame Eckdaten eines Grows. Fehlende Daten werden geschätzt:
+// Solange 12/12 oder die Blütenansätze nicht eingetragen sind, gelten sie frühestens ab morgen,
+// damit der Plan nicht von selbst in die Blüte springt.
+export function eckdaten(grow, heuteTag = null) {
+  const start = tagAus(grow.start) ?? tagAus(grow.umtopf) ?? heuteTag;
+  if (start === null) return null;
+  let u = tagAus(grow.umtopf);
+  let uGeschaetzt = false;
+  if (u === null) { u = Math.max(start + 21, heuteTag !== null ? heuteTag + 1 : 0); uGeschaetzt = true; }
   const typ = grow.typ === 'auto' ? 'auto' : 'photo';
   const L = Number(grow.bluetedauer) || BLUETEDAUER[typ].standard;
   let s = null, sGeschaetzt = false;
   if (typ === 'photo') {
     s = tagAus(grow.umstellung);
-    if (s === null) { s = u + 28; sGeschaetzt = true; }
+    if (s === null) { s = Math.max(u + 28, heuteTag !== null ? heuteTag + 1 : 0); sGeschaetzt = true; }
   }
   let b = tagAus(grow.bluete);
   let bGeschaetzt = false;
   if (b === null) {
-    b = typ === 'photo' ? s + 10 : u + 14;
+    b = Math.max(typ === 'photo' ? s + 10 : u + 14, heuteTag !== null ? heuteTag + 1 : 0);
     bGeschaetzt = true;
   }
-  return { typ, u, s, b, L, sGeschaetzt, bGeschaetzt, ernte: b + 7 * L };
+  return { typ, start, u, s, b, L, uGeschaetzt, sGeschaetzt, bGeschaetzt, ernte: b + 7 * L };
 }
 
 function phasenRoh(e) {
@@ -122,10 +127,10 @@ function phasenRoh(e) {
     return [
       { key: 'w12', name: 'Wachstum W1–2: nur Wasser', von: u, bis: u + 13, ec: '–', hinweis: 'Lightmix ist vorgedüngt. Nur Wasser mit pH 6,2–6,5.' },
       { key: 'wachstum', name: 'Wachstum ab W3', von: u + 14, bis: s - 1, ec: '1,2–1,4', hinweis: 'Bei jeder Gabe düngen.' },
-      { key: 'uebergang', name: 'Übergang 12/12 bis Blütenansätze', von: s, bis: b - 1, ec: '1,4–1,6', hinweis: 'Von Blau auf Rot umstellen.' },
-      { key: 'bluete13', name: 'Blüte W1–3 (Streckphase)', von: b, bis: b + 20, ec: '1,5–1,8', hinweis: 'Höchster Calcium-Bedarf.' },
-      { key: 'hauptbluete', name: `Blüte W4–W${L - 2} (Hauptblüte)`, von: b + 21, bis: b + 7 * (L - 2) - 1, ec: '1,6–1,8', hinweis: 'MKP dazu.' },
-      { key: 'runter', name: `Blüte W${L - 1}: runterfahren`, von: b + 7 * (L - 2), bis: b + 7 * (L - 1) - 1, ec: '1,0–1,2', hinweis: 'Dosis etwa halbieren.' },
+      { key: 'uebergang', name: 'Übergang 12/12 bis Blütenansätze', von: s, bis: b - 1, ec: '1,3–1,5', hinweis: 'Von Blau auf Rot umstellen.' },
+      { key: 'bluete13', name: 'Blüte W1–3 (Streckphase)', von: b, bis: b + 20, ec: '1,3–1,6', hinweis: 'Höchster Calcium-Bedarf.' },
+      { key: 'hauptbluete', name: `Blüte W4–W${L - 2} (Hauptblüte)`, von: b + 21, bis: b + 7 * (L - 2) - 1, ec: '1,3–1,6', hinweis: 'MKP dazu.' },
+      { key: 'runter', name: `Blüte W${L - 1}: runterfahren`, von: b + 7 * (L - 2), bis: b + 7 * (L - 1) - 1, ec: '0,9–1,1', hinweis: 'Dosis etwa halbieren.' },
       { key: 'wasser', name: `Blüte W${L}: nur Wasser`, von: b + 7 * (L - 1), bis: b + 7 * L - 1, ec: '–', hinweis: 'Nur Wasser mit pH 6,2–6,5.' },
     ];
   }
@@ -175,8 +180,8 @@ export function mengen(werte, kanne, calcium, wasser) {
 }
 
 // Vollständiger Plan eines Grows.
-export function plan(grow, grundwerte, wasser) {
-  const e = eckdaten(grow);
+export function plan(grow, grundwerte, wasser, heuteTag = null) {
+  const e = eckdaten(grow, heuteTag);
   if (!e) return null;
   const gw = (grundwerte && grundwerte[e.typ]) || STANDARD_GRUNDWERTE[e.typ];
   const phasen = phasenRoh(e).map((p) => {
@@ -194,11 +199,11 @@ export function plan(grow, grundwerte, wasser) {
 
 // Status an einem Tag: aktuelle Phase, Woche, Mengen.
 export function status(grow, grundwerte, iso, wasser) {
-  const p = plan(grow, grundwerte, wasser);
-  if (!p) return { zustand: 'keinDatum' };
   const t = tagAus(iso);
+  const p = plan(grow, grundwerte, wasser, t);
+  if (!p) return { zustand: 'keinDatum' };
   const e = p.eckdaten;
-  if (t < e.u) return { zustand: 'vorUmtopfen', plan: p, tageBis: e.u - t };
+  if (t < e.u) return { zustand: 'anzucht', plan: p, tag: t - e.start + 1 };
   const aktiv = p.phasen.filter((x) => !x.entfaellt);
   const phase = aktiv.find((x) => t >= x.von && t <= x.bis);
   if (!phase) return { zustand: 'ernte', plan: p };
@@ -217,6 +222,31 @@ export function status(grow, grundwerte, iso, wasser) {
   };
 }
 
+// Plan als eine Zeile pro Woche. Wachstum zählt ab dem Umtopfen, der Übergang ab 12/12,
+// die Blüte ab den ersten Blütenansätzen. Angebrochene Wochen werden mit ihren echten Tagen gezeigt.
+export function wochen(p) {
+  const e = p.eckdaten;
+  const zeilen = [];
+  for (const ph of p.phasen) {
+    if (ph.entfaellt) continue;
+    let anker, art;
+    if (ph.von < (e.typ === 'photo' ? e.s : e.b)) { anker = e.u; art = 'Wachstum'; }
+    else if (e.typ === 'photo' && ph.von < e.b) { anker = e.s; art = 'Übergang'; }
+    else { anker = e.b; art = 'Blüte'; }
+    for (let v = ph.von; v <= ph.bis;) {
+      const nr = Math.floor((v - anker) / 7) + 1;
+      const wochenEnde = anker + nr * 7 - 1;
+      const bis = Math.min(wochenEnde, ph.bis);
+      zeilen.push({
+        name: `${art} W${nr}`, phase: ph, von: v, bis, vonIso: isoAus(v), bisIso: isoAus(bis),
+        proKanne: ph.proKanne, ec: ph.ec, key: ph.key,
+      });
+      v = bis + 1;
+    }
+  }
+  return zeilen;
+}
+
 // Warnung, wenn sich im Topf Salz anreichert.
 export function salzWarnung(ecLoesung, ecUntersetzer) {
   const a = Number(ecLoesung), b = Number(ecUntersetzer);
@@ -229,11 +259,14 @@ export function zahlDe(x) {
   return String(x).replace('.', ',');
 }
 
-// Hinweis zum pH-Senken aus der Karbonathärte des Wassers.
+// Hinweis zum pH: gemessen wird die fertige Lösung (Leitungswasser plus alle Dünger),
+// erst dann wird bei Bedarf gesenkt. Die Karbonathärte sagt, wie viel pH-Minus ungefähr nötig ist.
 export function phHinweis(kh) {
+  const basis = 'pH erst messen, wenn Leitungswasser und alle Dünger gemischt sind. Liegt er über 6,5, mit pH-Minus auf 6,2–6,5 senken.';
   const k = Number(kh);
-  if (!k && k !== 0) return 'pH der fertigen Lösung auf 6,2–6,5 einstellen.';
-  if (k < 3) return 'Weiches Wasser: nur wenig pH-Minus nötig, Ziel 6,2–6,5. Vorsicht, der pH fällt schnell.';
-  if (k <= 8) return 'Mittlere Karbonathärte: pH-Minus nach Messung zugeben, Ziel 6,2–6,5.';
-  return 'Hohe Karbonathärte: deutlich mehr pH-Minus nötig, Ziel 6,2–6,5. Nach der Zugabe kurz warten und nachmessen.';
+  if (kh === null || kh === undefined || kh === '' || isNaN(k)) return basis;
+  if (k < 3) return basis + ' Bei weichem Wasser reicht oft wenig, der pH fällt schnell: tropfenweise zugeben.';
+  if (k <= 8) return basis + ' Bei mittlerer Karbonathärte meist eine kleine Menge, nach dem Umrühren nachmessen.';
+  return basis + ' Bei hoher Karbonathärte ist deutlich mehr pH-Minus nötig: nach der Zugabe kurz warten und nachmessen.';
 }
+
