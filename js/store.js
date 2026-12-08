@@ -127,9 +127,23 @@ export async function firebaseStore(config, onStatus) {
     freischalten(email, anfrageId) {
       const e = email.toLowerCase();
       schreib(fs.setDoc(fs.doc(db, 'freigaben/' + e), { email: e, zeit: Date.now() }));
+      schreib(fs.deleteDoc(fs.doc(db, 'gesperrt/' + e)));
       if (anfrageId) schreib(fs.deleteDoc(fs.doc(db, 'anfragen/' + anfrageId)));
     },
-    sperren(email) { schreib(fs.deleteDoc(fs.doc(db, 'freigaben/' + email.toLowerCase()))); },
+    onGesperrt(email, cb, onFehler) {
+      return fs.onSnapshot(fs.doc(db, 'gesperrt/' + email.toLowerCase()), (snap) => cb(snap.exists()), onFehler);
+    },
+    onGesperrte(cb, onFehler) {
+      return fs.onSnapshot(fs.collection(db, 'gesperrt'), (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...d.data() }))), onFehler);
+    },
+    entfernen(email) { schreib(fs.deleteDoc(fs.doc(db, 'freigaben/' + email.toLowerCase()))); },
+    sperren(email, anfrageId) {
+      const e = email.toLowerCase();
+      schreib(fs.setDoc(fs.doc(db, 'gesperrt/' + e), { email: e, zeit: Date.now() }));
+      schreib(fs.deleteDoc(fs.doc(db, 'freigaben/' + e)));
+      if (anfrageId) schreib(fs.deleteDoc(fs.doc(db, 'anfragen/' + anfrageId)));
+    },
+    entsperren(email) { schreib(fs.deleteDoc(fs.doc(db, 'gesperrt/' + email.toLowerCase()))); },
     anfrageWeg(id) { schreib(fs.deleteDoc(fs.doc(db, 'anfragen/' + id))); },
     onLicht(cb, onFehler) {
       return fs.onSnapshot(fs.doc(db, pfad('einstellungen', 'licht')), (snap) => {
@@ -203,10 +217,21 @@ export function lokalerStore() {
     freischalten(email, anfrageId) {
       const e = email.toLowerCase();
       daten.freigaben = { ...(daten.freigaben || {}), [e]: { email: e, zeit: Date.now() } };
+      const g = { ...(daten.gesperrt || {}) }; delete g[e]; daten.gesperrt = g;
       if (anfrageId) { const a = { ...(daten.anfragen || {}) }; delete a[anfrageId]; daten.anfragen = a; }
       speichern();
     },
-    sperren(email) { const f = { ...(daten.freigaben || {}) }; delete f[email.toLowerCase()]; daten.freigaben = f; speichern(); },
+    onGesperrt(email, cb) { cb(false); return () => {}; },
+    onGesperrte(cb) { return abo(() => cb(Object.entries(daten.gesperrt || {}).map(([id, a]) => ({ id, ...a })))); },
+    entfernen(email) { const f = { ...(daten.freigaben || {}) }; delete f[email.toLowerCase()]; daten.freigaben = f; speichern(); },
+    sperren(email, anfrageId) {
+      const e = email.toLowerCase();
+      const f = { ...(daten.freigaben || {}) }; delete f[e]; daten.freigaben = f;
+      daten.gesperrt = { ...(daten.gesperrt || {}), [e]: { email: e, zeit: Date.now() } };
+      if (anfrageId) { const a = { ...(daten.anfragen || {}) }; delete a[anfrageId]; daten.anfragen = a; }
+      speichern();
+    },
+    entsperren(email) { const g = { ...(daten.gesperrt || {}) }; delete g[email.toLowerCase()]; daten.gesperrt = g; speichern(); },
     anfrageWeg(id) { const a = { ...(daten.anfragen || {}) }; delete a[id]; daten.anfragen = a; speichern(); },
     sendeFeedback(f) { const id = neueId(); daten.feedback = { ...(daten.feedback || {}), [id]: f }; speichern(); },
     onFeedback(cb) { return abo(() => cb(Object.entries(daten.feedback || {}).map(([id, f]) => ({ id, ...f })).sort((a, b) => (b.zeit || 0) - (a.zeit || 0)))); },

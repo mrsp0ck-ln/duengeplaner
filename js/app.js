@@ -26,6 +26,7 @@ const z = {
   feedback: [],
   anfragen: [],
   freigaben: [],
+  gesperrte: [],
   zugang: 'pruefe',
   feedbackDanke: false,
   messOffen: null, // Woche, deren Messwert-Eingabe offen ist
@@ -82,17 +83,19 @@ async function start() {
     if (!u) { renderLogin(); return; }
     // Zugang prüfen: freigeschaltet (Eintrag in "freigaben") oder Admin (darf Feedback lesen)
     z.adminOk = false; z.zugang = z.store.modus === 'demo' ? 'ok' : 'pruefe';
-    let freigabe = null, adminAntwort = false, gestartet = false;
+    let freigabe = null, gesperrt = null, adminAntwort = false, gestartet = false;
     const entscheide = () => {
       if (gestartet) return;
-      if (freigabe === true || z.adminOk || z.store.modus === 'demo') { gestartet = true; z.zugang = 'ok'; starteDaten(); render(true); return; }
-      if (freigabe === false && adminAntwort) {
+      if (z.adminOk || z.store.modus === 'demo' || (freigabe === true && gesperrt === false)) { gestartet = true; z.zugang = 'ok'; starteDaten(); render(true); return; }
+      if (gesperrt === true && adminAntwort) { z.zugang = 'gesperrt'; render(true); return; }
+      if (freigabe === false && gesperrt === false && adminAntwort) {
         if (z.zugang !== 'wartet') { z.zugang = 'wartet'; z.store.sendeAnfrage(u.email || ''); }
         render(true);
       }
     };
     abos.push(z.store.onFeedback((f) => { z.adminOk = true; adminAntwort = true; z.feedback = f; entscheide(); render(); }, () => { adminAntwort = true; entscheide(); }));
     abos.push(z.store.onFreigabe(u.email || '', (ja) => { freigabe = ja; entscheide(); }, () => { freigabe = false; entscheide(); }));
+    abos.push(z.store.onGesperrt(u.email || '', (ja) => { gesperrt = ja; if (!ja && z.zugang === 'gesperrt') z.zugang = 'pruefe'; entscheide(); }, () => { gesperrt = false; entscheide(); }));
     if (z.store.modus === 'demo') entscheide();
     render(true);
   });
@@ -113,6 +116,7 @@ function starteDaten() {
     if (istAdmin()) {
       abos.push(z.store.onAnfragen((a) => { z.anfragen = a; render(); }, () => {}));
       abos.push(z.store.onFreigaben((f) => { z.freigaben = f; render(); }, () => {}));
+      abos.push(z.store.onGesperrte((g) => { z.gesperrte = g; render(); }, () => {}));
     }
 }
 
@@ -148,6 +152,12 @@ function render(erzwingen = false) {
   z.renderAusstehend = false;
   if (!z.user) { renderLogin(); return; }
   if (z.zugang === 'pruefe') { appEl.innerHTML = '<p class="laedt">Zugang wird geprüft …</p>'; return; }
+  if (z.zugang === 'gesperrt') {
+    appEl.innerHTML = `<div class="karte anmeldung"><h1>Zugang gesperrt</h1>
+      <p>Der Zugang für ${esc(z.user.email || '')} ist gesperrt. Wende dich an die Person, die dir die App gezeigt hat.</p>
+      <div class="knopfreihe"><button class="zweit" data-aktion="abmelden">Abmelden</button></div></div>`;
+    return;
+  }
   if (z.zugang === 'wartet') {
     appEl.innerHTML = `<div class="karte anmeldung"><h1>Fast geschafft</h1>
       <p>Hallo ${esc(z.user.email || '')}, dein Konto ist angelegt. Dein Zugang muss aber noch freigeschaltet werden.</p>
@@ -780,11 +790,17 @@ function tabNutzer() {
   const anfragen = z.anfragen.map((a) => `<div class="eintrag">
       <div><span class="datum">${esc(a.email)}</span> <span class="klein">angefragt am ${datum(a.zeit)}</span></div>
       <div class="knoepfe"><button class="mini voll" data-aktion="freischalten" data-email="${esc(a.email)}" data-id="${esc(a.id)}">Freischalten</button>
-        <button class="mini zweit-mini" data-aktion="ablehnen" data-id="${esc(a.id)}">Ablehnen</button></div>
+        <button class="mini zweit-mini" data-aktion="ablehnen" data-id="${esc(a.id)}">Ablehnen</button>
+        <button class="mini zweit-mini" data-aktion="sperren" data-email="${esc(a.email)}" data-id="${esc(a.id)}">Sperren</button></div>
     </div>`).join('');
   const freigaben = z.freigaben.map((f) => `<div class="eintrag">
       <div><span class="datum">${esc(f.email)}</span> <span class="klein">seit ${datum(f.zeit)}</span></div>
-      <div><button class="link-knopf klein" data-aktion="sperren" data-email="${esc(f.email)}">Sperren</button></div>
+      <div class="knoepfe"><button class="mini zweit-mini" data-aktion="entfernen" data-email="${esc(f.email)}">Entfernen</button>
+        <button class="mini zweit-mini" data-aktion="sperren" data-email="${esc(f.email)}">Sperren</button></div>
+    </div>`).join('');
+  const gesperrte = z.gesperrte.map((g) => `<div class="eintrag">
+      <div><span class="datum">${esc(g.email)}</span> <span class="klein">gesperrt am ${datum(g.zeit)}</span></div>
+      <div><button class="mini zweit-mini" data-aktion="entsperren" data-email="${esc(g.email)}">Entsperren</button></div>
     </div>`).join('');
   return `<div class="karte"><h2 style="margin-top:0">Offene Anfragen</h2>
       ${anfragen || '<p class="klein">Keine offenen Anfragen.</p>'}</div>
@@ -793,8 +809,15 @@ function tabNutzer() {
       <form data-form="nutzer" id="nutzerform" class="leiste" style="margin-top:12px">
         <input name="email" type="email" placeholder="E-Mail direkt freischalten" required>
         <button type="submit">Hinzufügen</button>
-      </form>
-      <p class="klein">Neue Nutzer öffnen die App und tippen auf „Konto erstellen“. Danach erscheinen sie oben als Anfrage. Du als Admin brauchst keinen Eintrag.</p></div>`;
+      </form></div>
+    <div class="karte"><h2 style="margin-top:0">Gesperrt</h2>
+      ${gesperrte || '<p class="klein">Niemand gesperrt.</p>'}</div>
+    <div class="karte"><h2 style="margin-top:0">Was die Knöpfe bewirken</h2>
+      <ul class="klein">
+        <li><b>Ablehnen</b> bzw. <b>Entfernen:</b> Der Zugang ist weg, aber nicht blockiert. Meldet sich die Person wieder an, landet sie erneut bei dir als Anfrage.</li>
+        <li><b>Sperren:</b> Die Person kommt nicht mehr rein und kann auch keine neue Anfrage stellen. Ihre Daten bleiben erhalten. <b>Entsperren</b> hebt das auf, danach kann die Person wieder anfragen. Schaltest du eine gesperrte Adresse direkt frei, ist die Sperre automatisch weg.</li>
+        <li><b>Ganz löschen</b> (Anmeldedaten und gespeicherte Daten) geht nur in der Firebase-Konsole: Authentication → Nutzer → Konto löschen, und unter Firestore → Daten → users den Ordner der Person. Aus der App heraus ginge das nur mit einem kostenpflichtigen Firebase-Tarif.</li>
+      </ul></div>`;
 }
 
 function tabFeedback() {
@@ -1163,7 +1186,15 @@ appEl.addEventListener('click', async (ev) => {
   if (a === 'ansicht') { setzeAnsicht(k.dataset.wert); render(true); return; }
   if (a === 'freischalten') { z.store.freischalten(k.dataset.email, k.dataset.id); render(true); return; }
   if (a === 'ablehnen') { if (confirm('Anfrage ablehnen?')) { z.store.anfrageWeg(k.dataset.id); render(true); } return; }
-  if (a === 'sperren') { if (confirm(`Zugang für ${k.dataset.email} sperren? Die Daten bleiben erhalten.`)) { z.store.sperren(k.dataset.email); render(true); } return; }
+  if (a === 'sperren') {
+    if (confirm(`${k.dataset.email} sperren? Die Person kommt nicht mehr rein und kann keine neue Anfrage stellen. Ihre Daten bleiben erhalten.`)) { z.store.sperren(k.dataset.email, k.dataset.id); render(true); }
+    return;
+  }
+  if (a === 'entfernen') {
+    if (confirm(`Zugang für ${k.dataset.email} entfernen? Meldet sich die Person wieder an, erscheint sie erneut als Anfrage.`)) { z.store.entfernen(k.dataset.email); render(true); }
+    return;
+  }
+  if (a === 'entsperren') { z.store.entsperren(k.dataset.email); render(true); return; }
   if (a === 'fb-erledigt') {
     const f = z.feedback.find((x) => x.id === k.dataset.id);
     if (f) z.store.saveFeedback({ ...f, erledigt: !f.erledigt });
