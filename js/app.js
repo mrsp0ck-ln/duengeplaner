@@ -1,4 +1,4 @@
-import { firebaseConfig, adminEmail } from './firebase-config.js';
+import { firebaseConfig } from './firebase-config.js';
 import { firebaseStore, lokalerStore } from './store.js';
 import * as P from './plan.js';
 
@@ -38,7 +38,9 @@ function esc(s) {
 const zahl = (x) => P.zahlDe(x);
 const heute = () => P.heuteIso();
 const aktuellerGrow = () => z.grows.find((g) => g.id === z.growId) || null;
-const istAdmin = () => z.store && (z.store.modus === 'demo' || (adminEmail && z.user && (z.user.email || '').toLowerCase() === adminEmail.toLowerCase()));
+// Admin ist, wer das Feedback lesen darf. Das entscheiden allein die Firestore-Regeln,
+// so steht keine Admin-Adresse öffentlich im Code.
+const istAdmin = () => z.store && (z.store.modus === 'demo' || z.adminOk);
 const gaben = () => z.eintraege.filter((e) => e.art !== 'ereignis');
 
 // ---------- Darstellung: dunkel ist voreingestellt ----------
@@ -82,7 +84,8 @@ async function start() {
     abos.push(z.store.onWasser((w) => { z.wasser = w; render(); }, fehler));
     abos.push(z.store.onMesswerte((m) => { z.messwerte = m || {}; render(); }, fehler));
     abos.push(z.store.onLicht((l) => { z.licht = l || {}; render(); }, fehler));
-    if (istAdmin()) abos.push(z.store.onFeedback((f) => { z.feedback = f; render(); }, (e) => console.warn('Feedback', e)));
+    z.adminOk = false;
+    abos.push(z.store.onFeedback((f) => { z.adminOk = true; z.feedback = f; render(); }, () => { z.adminOk = false; }));
   });
 }
 
