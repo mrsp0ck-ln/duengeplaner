@@ -235,3 +235,6 @@ button.mini.voll, tr.messform button.mini { background: var(--gruen) !important;
 .trenner::before, .trenner::after { content: ""; flex: 1; height: 1px; background: var(--linie); }
 button.breit { width: 100%; }
 .kopf-nav[hidden] { display: none; }
+/* Einstellungs-Reiter brechen auf schmalen Bildschirmen um statt zu überlaufen */
+.tabs { flex-wrap: wrap; overflow-x: visible; }
+@media (max-width: 480px) { .tabs button { padding-left: 8px; padding-right: 8px; } }
