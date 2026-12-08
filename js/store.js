@@ -132,9 +132,22 @@ export async function firebaseStore(config, onStatus) {
     onFreigabe(email, cb, onFehler) {
       return fs.onSnapshot(fs.doc(db, 'freigaben/' + email.toLowerCase()), (snap) => cb(snap.exists()), onFehler);
     },
-    sendeAnfrage(email) {
-      schreib(fs.setDoc(fs.doc(db, 'anfragen/' + uid), { email: email.toLowerCase(), zeit: Date.now() }));
+    // Liefert true, wenn die Anfrage neu ist (dann wird der Admin benachrichtigt)
+    async sendeAnfrage(email) {
+      const ref = fs.doc(db, 'anfragen/' + uid);
+      let neu = true;
+      try { neu = !(await fs.getDoc(ref)).exists(); } catch (e) { /* offline: trotzdem senden */ }
+      schreib(fs.setDoc(ref, { email: email.toLowerCase(), zeit: Date.now() }));
+      return neu;
     },
+    // Kanal für Push-Nachrichten an den Admin (ntfy), steht in der Datenbank statt im öffentlichen Code
+    async leseNtfy() {
+      try { const d = await fs.getDoc(fs.doc(db, 'admin/ntfy')); return d.exists() ? (d.data().kanal || '') : ''; } catch (e) { return ''; }
+    },
+    onNtfy(cb, onFehler) {
+      return fs.onSnapshot(fs.doc(db, 'admin/ntfy'), (snap) => cb(snap.exists() ? (snap.data().kanal || '') : ''), onFehler);
+    },
+    saveNtfy(kanal) { return schreib(fs.setDoc(fs.doc(db, 'admin/ntfy'), { kanal })); },
     onAnfragen(cb, onFehler) {
       return fs.onSnapshot(fs.collection(db, 'anfragen'), (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.zeit || 0) - (a.zeit || 0))), onFehler);
     },
@@ -229,7 +242,10 @@ export function lokalerStore() {
     onWasser(cb) { return abo(() => cb(daten.wasser || null)); },
     onLicht(cb) { return abo(() => cb(daten.licht || {})); },
     onFreigabe(email, cb) { cb(true); return () => {}; },
-    sendeAnfrage() {},
+    sendeAnfrage: async () => false,
+    leseNtfy: async () => daten.ntfy || '',
+    onNtfy(cb) { return abo(() => cb(daten.ntfy || '')); },
+    saveNtfy(kanal) { daten.ntfy = kanal; speichern(); return Promise.resolve(true); },
     onAnfragen(cb) { return abo(() => cb(Object.entries(daten.anfragen || {}).map(([id, a]) => ({ id, ...a })))); },
     onFreigaben(cb) { return abo(() => cb(Object.entries(daten.freigaben || {}).map(([id, a]) => ({ id, ...a })))); },
     freischalten(email, anfrageId) {

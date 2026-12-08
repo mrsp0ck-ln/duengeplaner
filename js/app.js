@@ -129,7 +129,15 @@ async function start() {
       if (z.adminOk || z.store.modus === 'demo' || (freigabe === true && gesperrt === false)) { gestartet = true; z.zugang = 'ok'; starteDaten(); render(true); return; }
       if (gesperrt === true && adminAntwort) { z.zugang = 'gesperrt'; render(true); return; }
       if (freigabe === false && gesperrt === false && adminAntwort) {
-        if (z.zugang !== 'wartet') { z.zugang = 'wartet'; z.store.sendeAnfrage(u.email || ''); }
+        if (z.zugang !== 'wartet') {
+          z.zugang = 'wartet';
+          // Neue Anfrage: Admin per ntfy benachrichtigen (ohne E-Mail-Adresse in der Nachricht)
+          z.store.sendeAnfrage(u.email || '').then(async (neu) => {
+            if (!neu) return;
+            const kanal = await z.store.leseNtfy();
+            if (kanal) ntfySenden(kanal, 'Jemand wartet auf Freischaltung. Unter Einstellungen → Nutzer freischalten.').catch(() => {});
+          }).catch(() => {});
+        }
         render(true);
       }
     };
@@ -159,6 +167,7 @@ function starteDaten() {
       abos.push(z.store.onAnfragen((a) => { z.anfragen = a; render(); }, () => {}));
       abos.push(z.store.onFreigaben((f) => { z.freigaben = f; render(); }, () => {}));
       abos.push(z.store.onGesperrte((g) => { z.gesperrte = g; render(); }, () => {}));
+      abos.push(z.store.onNtfy((k) => { z.ntfy = k; render(); }, () => {}));
     }
 }
 
@@ -328,7 +337,7 @@ const fehlertext = (e) => {
 };
 
 // Stand dieser Version, wird bei jedem Update angepasst
-const STAND = '09.12.2026, 00:30';
+const STAND = '09.12.2026, 00:45';
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
 const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Dünger'], ['konto', 'Konto']];
 const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);
@@ -338,6 +347,14 @@ function markiereKopf() {
   const an = (id, aktiv) => { const el = document.getElementById(id); if (el) el.classList.toggle('aktiv-kopf', aktiv); };
   an('anleitung', z.tab === 'anleitung');
   an('einstellungen', istEinst());
+  // offene Anfragen als roter Punkt (nur Admin)
+  const n = istAdmin() ? z.anfragen.length : 0;
+  const knopf = document.getElementById('einstellungen');
+  if (knopf) {
+    let p = knopf.querySelector('.zaehler');
+    if (n && !p) { knopf.insertAdjacentHTML('beforeend', '<span class="zaehler"></span>'); p = knopf.querySelector('.zaehler'); }
+    if (p) { if (n) p.textContent = n; else p.remove(); }
+  }
 }
 
 function renderHaupt() {
@@ -372,7 +389,7 @@ function renderHaupt() {
         <button data-aktion="ansicht" data-wert="hell" class="${document.documentElement.dataset.ansicht === 'hell' ? 'an' : ''}">Hell</button></span>
         ${istAlsApp() ? '' : '<button class="zweit mini-breit" data-aktion="installieren">Als App installieren</button>'}</div>
       ${z.installHilfe && !istAlsApp() ? installKarte() : ''}
-      <nav class="tabs">${einstTabs().map(([k, t]) => `<button data-tab="${k}" class="${z.tab === k ? 'aktiv' : ''}">${t}</button>`).join('')}</nav>`;
+      <nav class="tabs">${einstTabs().map(([k, t]) => `<button data-tab="${k}" class="${z.tab === k ? 'aktiv' : ''}">${t}${k === 'nutzer' && z.anfragen.length ? `<span class="zaehler">${z.anfragen.length}</span>` : ''}</button>`).join('')}</nav>`;
     if (z.tab === 'lampen') html += tabLampen();
     if (z.tab === 'wasser') html += tabWasser();
     if (z.tab === 'grundwerte') html += tabGrundwerte();
@@ -1016,6 +1033,37 @@ function tabKonto() {
     </form>`;
 }
 
+// Nachricht über ntfy.sh verschicken
+function ntfySenden(kanal, text) {
+  return fetch('https://ntfy.sh/', {
+    method: 'POST',
+    body: JSON.stringify({ topic: kanal, title: 'Düngeplaner: neue Zugangsanfrage', message: text, tags: ['seedling'], click: location.origin + location.pathname }),
+  }).then((r) => { if (!r.ok) throw new Error('ntfy ' + r.status); });
+}
+function neuerKanal() {
+  const z36 = '0123456789abcdefghijklmnopqrstuvwxyz';
+  const zufall = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => z36[b % 36]).join('');
+  return 'duengeplaner-' + zufall;
+}
+function ntfyKarte() {
+  const kanal = z.ntfyEntwurf ?? z.ntfy ?? '';
+  return `<form class="karte" data-form="ntfy" id="ntfyform"><h2 style="margin-top:0">Benachrichtigung bei neuen Anfragen</h2>
+    <p class="klein">Über die kostenlose App <b>ntfy</b> bekommst du eine Push-Nachricht aufs Handy, sobald jemand freigeschaltet werden möchte, auch wenn der Düngeplaner zu ist. In der Nachricht steht keine E-Mail-Adresse.</p>
+    <ol class="schritte klein">
+      <li>App <b>ntfy</b> installieren (Play Store bzw. App Store).</li>
+      <li>Hier einen Kanal erzeugen und speichern.</li>
+      <li>In ntfy auf <b>+</b> tippen, den Kanalnamen eingeben, Server <b>ntfy.sh</b> lassen, abonnieren.</li>
+      <li>Mit „Test senden“ prüfen.</li>
+    </ol>
+    <label for="ntfykanal">Kanalname</label>
+    <div class="leiste"><input id="ntfykanal" name="kanal" value="${esc(kanal)}" placeholder="noch keiner" autocomplete="off" spellcheck="false">
+      <button type="button" class="zweit" data-aktion="ntfy-neu">Erzeugen</button></div>
+    <p class="klein">Den Namen nicht weitergeben: Wer ihn kennt, kann Nachrichten an diesen Kanal schicken. Ruhezeiten regelt dein Handy („Bitte nicht stören“ bzw. Fokus).</p>
+    <div class="knopfreihe"><button type="submit">Speichern</button><button type="button" class="zweit" data-aktion="ntfy-test">Test senden</button>
+      ${z.ntfyMeldung ? `<span class="speicherstatus ${z.ntfyMeldung.gut ? 'gut' : 'fehlt'}">${esc(z.ntfyMeldung.text)}</span>` : ''}</div>
+  </form>`;
+}
+
 function tabNutzer() {
   const datum = (t) => (t ? new Date(t).toLocaleDateString('de-DE') : '');
   const anfragen = z.anfragen.map((a) => `<div class="eintrag">
@@ -1035,6 +1083,7 @@ function tabNutzer() {
     </div>`).join('');
   return `<div class="karte"><h2 style="margin-top:0">Offene Anfragen</h2>
       ${anfragen || '<p class="klein">Keine offenen Anfragen.</p>'}</div>
+    ${ntfyKarte()}
     <div class="karte"><h2 style="margin-top:0">Freigeschaltet</h2>
       ${freigaben || '<p class="klein">Außer dir ist noch niemand freigeschaltet.</p>'}
       <form data-form="nutzer" id="nutzerform" class="leiste" style="margin-top:12px">
@@ -1389,6 +1438,14 @@ appEl.addEventListener('submit', async (ev) => {
     z.store.saveLicht({ ...z.licht, plaene });
     render(true); return;
   }
+  if (form.id === 'ntfyform') {
+    const kanal = (fd.get('kanal') || '').trim();
+    if (kanal && !/^[A-Za-z0-9_-]{8,64}$/.test(kanal)) { z.ntfyMeldung = { text: 'Nur Buchstaben, Zahlen, - und _ (8–64 Zeichen).' }; render(true); return; }
+    const ok = await z.store.saveNtfy(kanal);
+    z.ntfyEntwurf = null;
+    z.ntfyMeldung = ok === false ? { text: 'Speichern fehlgeschlagen. Sind die Firestore-Regeln ergänzt?' } : { text: kanal ? '✓ Gespeichert.' : '✓ Benachrichtigung ausgeschaltet.', gut: true };
+    render(true); return;
+  }
   if (form.id === 'messform') {
     const grow = aktuellerGrow();
     const name = form.dataset.woche;
@@ -1601,6 +1658,15 @@ appEl.addEventListener('click', async (ev) => {
     const feld = document.getElementById(k.dataset.feld);
     if (feld) { feld.scrollIntoView({ block: 'center' }); feld.focus(); try { feld.showPicker && feld.showPicker(); } catch (e) { /* nicht überall erlaubt */ } }
     return;
+  }
+  if (a === 'ntfy-neu') { z.ntfyEntwurf = neuerKanal(); z.ntfyMeldung = { text: 'Erzeugt, jetzt noch speichern.', gut: true }; render(true); return; }
+  if (a === 'ntfy-test') {
+    const feld = document.getElementById('ntfykanal');
+    const kanal = ((feld && feld.value) || '').trim();
+    if (!kanal) { z.ntfyMeldung = { text: 'Erst einen Kanal erzeugen.' }; render(true); return; }
+    try { await ntfySenden(kanal, 'Test: So sieht eine Benachrichtigung aus.'); z.ntfyMeldung = { text: '✓ Test verschickt. Kommt nichts an, Kanalnamen in ntfy prüfen.', gut: true }; }
+    catch (e) { z.ntfyMeldung = { text: 'Senden fehlgeschlagen. Internetverbindung prüfen.' }; }
+    render(true); return;
   }
   if (a === 'anleitung-teil') { z.anleitungTeil = k.dataset.teil; render(true); window.scrollTo(0, 0); return; }
   if (a === 'vorrat-fertig') {

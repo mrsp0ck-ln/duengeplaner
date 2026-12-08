@@ -272,3 +272,5 @@ form.ungespeichert button[type=submit] { background: #e0a43a !important; color: 
 .wahl { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
 .wahl label.radio { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--linie); border-radius: 8px; cursor: pointer; margin: 0; }
 .wahl label.radio:has(input:checked) { border-color: var(--gruen); color: var(--gruen); font-weight: 600; }
+.zaehler { display: inline-block; min-width: 18px; height: 18px; line-height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: #e04848; color: #fff !important; font-size: 11px; font-weight: 700; text-align: center; vertical-align: middle; }
+#ntfykanal { flex: 1; font-family: monospace; }
