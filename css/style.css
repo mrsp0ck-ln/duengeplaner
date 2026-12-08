@@ -269,3 +269,6 @@ p.tipp { margin: 4px 4px 14px; }
 .raster > div { display: flex; flex-direction: column; justify-content: flex-end; }
 form.ungespeichert { border: 2px solid #e0a43a; }
 form.ungespeichert button[type=submit] { background: #e0a43a !important; color: #1d1405 !important; }
+.wahl { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
+.wahl label.radio { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--linie); border-radius: 8px; cursor: pointer; margin: 0; }
+.wahl label.radio:has(input:checked) { border-color: var(--gruen); color: var(--gruen); font-weight: 600; }

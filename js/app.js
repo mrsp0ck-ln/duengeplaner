@@ -131,6 +131,8 @@ function starteDaten() {
     abos.push(z.store.onGrows((liste) => {
       z.grows = liste;
       if (!aktuellerGrow()) waehleGrow(liste[0] ? liste[0].id : null, false);
+      // Nach dem Anmelden ist der zuletzt gewählte Grow schon gesetzt, aber sein Protokoll noch nicht abonniert
+      else if (!eintragAbo) waehleGrow(z.growId, false);
       render();
     }, fehler));
     abos.push(z.store.onGrundwerte((gw) => { z.grundwerte = gw; z.gwGeladen = true; render(); }, fehler));
@@ -310,7 +312,7 @@ const fehlertext = (e) => {
 };
 
 // Stand dieser Version, wird bei jedem Update angepasst
-const STAND = '08.12.2026, 23:38';
+const STAND = '09.12.2026, 00:20';
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
 const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Dünger'], ['konto', 'Konto']];
 const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);
@@ -369,7 +371,7 @@ function renderHaupt() {
       <select id="growwahl" aria-label="Grow wählen">
         ${z.grows.map((g) => `<option value="${esc(g.id)}" ${g.id === z.growId ? 'selected' : ''}>${esc(g.name || 'Ohne Namen')} (${g.typ === 'auto' ? 'Auto' : 'Photo'})${g.abgeschlossen ? ' ✓' : ''}</option>`).join('')}
       </select>
-      ${zeigeNeu ? '' : `<button class="zweit ${z.tab === 'grow' ? 'aktiv-knopf' : ''}" data-tab="grow" title="Grow bearbeiten">Bearbeiten</button>`}
+      ${zeigeNeu ? '' : `<button class="zweit ${z.tab === 'grow' ? 'aktiv-knopf' : ''}" data-tab="grow" title="Daten dieses Grows ändern">Daten ändern</button>`}
       <button class="zweit" data-aktion="neu">+ Neu</button>
     </div>`;
   }
@@ -390,7 +392,7 @@ function renderHaupt() {
   if (z.tab === 'heute') html += tabHeute(grow);
   if (z.tab === 'plan') html += tabPlan(grow);
   if (z.tab === 'protokoll') html += tabProtokoll(grow);
-  if (z.tab === 'grow') html += `<h1>Grow bearbeiten</h1>` + growFormular(grow, false);
+  if (z.tab === 'grow') html += `<h1>Daten ändern</h1>` + growFormular(grow, false);
   if (z.tab === 'licht') html += tabLicht(grow);
   appEl.innerHTML = html;
 }
@@ -429,7 +431,7 @@ function wasserHinweis() {
 function tabHeute(grow) {
   const s = P.status(grow, z.grundwerte, heute(), z.wasser);
   let h = wasserHinweis();
-  if (s.zustand === 'keinDatum') return h + `<div class="karte">Trag im Reiter <button class="link-knopf" data-tab="grow">Grow</button> das Startdatum ein.</div>`;
+  if (s.zustand === 'keinDatum') return h + `<div class="karte">Trag unter <button class="link-knopf" data-tab="grow">Daten ändern</button> das Startdatum ein.</div>`;
   const e = s.plan.eckdaten;
   const kanne = Number(grow.kanne) || 5;
   let status;
@@ -474,6 +476,7 @@ function tabHeute(grow) {
       ${P.erdeHinweis(grow) ? `<p class="hinweis klein">${esc(P.erdeHinweis(grow))}</p>` : ''}
       ${lichtHeute(grow)}
       ${letzteHtml}
+      <p class="klein">Ein Datum stimmt nicht? <button class="link-knopf" data-tab="grow">Daten ändern</button></p>
       ${heuteGegossen()}
     </div>` + mischAnleitung(grow, ph);
   }
@@ -543,7 +546,7 @@ function meldeKarte(grow) {
   schritte.push(['bluete', 'Erste Blütenansätze gesehen', (d) => `Blütewoche 1 ab ${P.wochentag(d)} ${P.datumDe(d)}`]);
   let frei = true;
   const zeilen = schritte.map(([f, knopf, fertig]) => {
-    if (grow[f]) return `<div class="meilenstein erledigt">✓ ${esc(fertig(grow[f]))} <button class="link-knopf klein" data-aktion="melden-weg" data-feld="${f}">rückgängig</button></div>`;
+    if (grow[f]) return `<div class="meilenstein erledigt">✓ ${esc(fertig(grow[f]))} <button class="link-knopf klein" data-aktion="datum-aendern" data-feld="${f}">ändern</button> <button class="link-knopf klein" data-aktion="melden-weg" data-feld="${f}">rückgängig</button></div>`;
     const aktiv = frei; frei = false;
     let info = '';
     if (aktiv && f === 'bluete') {
@@ -762,6 +765,30 @@ function tabProtokoll(grow) {
     ${liste || '<p class="klein">Noch nichts gegossen.</p>'}</div>`;
 }
 
+// Neuer Grow: erst fragen, ob er schon läuft, dann nur die nötigen Daten
+function neuStandFelder(g, typ) {
+  const laeuft = g.laeuft === 'ja';
+  const stand = g.stand || 'vegetativ';
+  const stände = [['saemling', 'Sämling / Steckling im Zwischentopf'], ['vegetativ', 'Vegetative Phase (im Endtopf)']]
+    .concat(typ === 'photo' ? [['stretch', 'Vorblüte / Stretch (schon auf 12/12)']] : [])
+    .concat([['bluete', 'Blütephase (Blütenansätze sind da)']]);
+  const st = typ === 'auto' && stand === 'stretch' ? 'bluete' : stand;
+  const feld = (id, name, pflicht) => `<div><label for="${id}">${name}${pflicht ? '' : ' <span class="klein">(falls bekannt)</span>'}</label><input id="${id}" name="${id}" type="date" value="${esc(g[id] || '')}" ${pflicht ? 'required' : ''}></div>`;
+  let felder;
+  if (!laeuft) felder = feld('start', 'Start (Keimung / Steckling)', true);
+  else if (st === 'saemling') felder = feld('start', 'Start (Keimung / Steckling)', true);
+  else if (st === 'vegetativ') felder = feld('start', 'Start (Keimung / Steckling)', false) + feld('umtopf', 'Umtopfen in den Endtopf', true);
+  else if (st === 'stretch') felder = feld('start', 'Start (Keimung / Steckling)', false) + feld('umtopf', 'Umtopfen in den Endtopf', false) + feld('umstellung', 'Umstellung auf 12/12', true);
+  else felder = feld('start', 'Start (Keimung / Steckling)', false) + feld('umtopf', 'Umtopfen in den Endtopf', false) + (typ === 'photo' ? feld('umstellung', 'Umstellung auf 12/12', false) : '') + feld('bluete', 'Erste Blütenansätze', true);
+  return `<label>Läuft der Grow schon?</label>
+    <div class="ansicht wahl"><label class="radio"><input type="radio" name="laeuft" value="nein" ${!laeuft ? 'checked' : ''}> Nein, er startet jetzt</label>
+      <label class="radio"><input type="radio" name="laeuft" value="ja" ${laeuft ? 'checked' : ''}> Ja, er läuft schon</label></div>
+    ${laeuft ? `<label for="stand">Wo steht er gerade?</label><select id="stand" name="stand">${stände.map(([k, n]) => `<option value="${k}" ${st === k ? 'selected' : ''}>${n}</option>`).join('')}</select>` : ''}
+    <div class="raster">${felder}</div>
+    <p class="klein">${!laeuft ? (typ === 'photo' ? 'Umtopfen, Umstellung auf 12/12 und erste Blütenansätze meldest du später unter Heute mit einem Knopfdruck, sobald es so weit ist.' : 'Umtopfen und erste Blütenansätze meldest du später unter Heute mit einem Knopfdruck, sobald es so weit ist.')
+      : 'Pflicht ist nur das Datum der aktuellen Phase. Die übrigen Daten kannst du später unter „Daten ändern“ nachtragen.'}</p>`;
+}
+
 function growFormular(g, neu) {
   const typ = g.typ === 'auto' ? 'auto' : 'photo';
   const dauer = P.BLUETEDAUER[typ];
@@ -775,13 +802,13 @@ function growFormular(g, neu) {
       <div><label for="bluetedauer">Blütedauer laut Züchter</label><select id="bluetedauer" name="bluetedauer">
         ${dauer.optionen.map((w) => `<option value="${w}" ${Number(g.bluetedauer) === w ? 'selected' : ''}>${w} Wochen</option>`).join('')}</select></div>
     </div>
-    <div class="raster">
+    ${neu ? neuStandFelder(g, typ) : `<div class="raster">
       <div><label for="start">Start (Keimung / Steckling)</label><input id="start" name="start" type="date" value="${esc(g.start || g.umtopf || '')}" required></div>
-      ${!neu ? `<div><label for="umtopf">Umtopfen in den Endtopf</label><input id="umtopf" name="umtopf" type="date" value="${esc(g.umtopf || '')}"></div>` : ''}
-      ${!neu && typ === 'photo' ? `<div><label for="umstellung">Umstellung auf 12/12</label><input id="umstellung" name="umstellung" type="date" value="${esc(g.umstellung || '')}"></div>` : ''}
-      ${!neu ? `<div><label for="bluete">Erste Blütenansätze</label><input id="bluete" name="bluete" type="date" value="${esc(g.bluete || '')}"></div>` : ''}
+      <div><label for="umtopf">Umtopfen in den Endtopf</label><input id="umtopf" name="umtopf" type="date" value="${esc(g.umtopf || '')}"></div>
+      ${typ === 'photo' ? `<div><label for="umstellung">Umstellung auf 12/12</label><input id="umstellung" name="umstellung" type="date" value="${esc(g.umstellung || '')}"></div>` : ''}
+      <div><label for="bluete">Erste Blütenansätze</label><input id="bluete" name="bluete" type="date" value="${esc(g.bluete || '')}"></div>
     </div>
-    <p class="klein">${neu ? (typ === 'photo' ? 'Umtopfen, Umstellung auf 12/12 und erste Blütenansätze meldest du später im Reiter Heute, sobald es so weit ist.' : 'Umtopfen und erste Blütenansätze meldest du später im Reiter Heute, sobald es so weit ist.') : 'Hier lassen sich alle Daten nachträglich korrigieren.'}</p>
+    <p class="klein">Alle Daten lassen sich hier nachträglich korrigieren. Die ersten Blütenansätze sind maßgeblich: frühere Daten passt die App beim Speichern daran an.</p>`}
     <div class="raster">
       <div><label for="erde">Erde <span class="klein" id="erdewochen">(${P.erdeVon(g).wochen} ${P.erdeVon(g).wochen === 1 ? 'Woche' : 'Wochen'} nur Wasser)</span></label><select id="erde" name="erde">
         ${Object.entries(P.ERDEN).map(([k, e]) => `<option value="${k}" ${(g.erde || 'unbekannt') === k ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></div>
@@ -1277,7 +1304,7 @@ appEl.addEventListener('submit', async (ev) => {
       name: (fd.get('name') || '').trim(),
       typ,
       bluetedauer: Number(fd.get('bluetedauer')) || P.BLUETEDAUER[typ].standard,
-      start: fd.get('start') || '',
+      start: fd.get('start') || fd.get('umtopf') || fd.get('umstellung') || fd.get('bluete') || '',
       umtopf: fd.get('umtopf') ?? alt.umtopf ?? '',
       umstellung: typ === 'photo' ? (fd.get('umstellung') ?? alt.umstellung ?? '') : '',
       bluete: fd.get('bluete') ?? alt.bluete ?? '',
@@ -1354,6 +1381,8 @@ appEl.addEventListener('submit', async (ev) => {
     if (ec === null && ph === null) delete neu[messKey(grow, name)];
     else neu[messKey(grow, name)] = { ec, ph, datum: heute(), prozent: Number(grow.startProzent ?? 100), wasserEc: P.wasserWirksam(z.wasser).ec };
     z.store.saveMesswerte(neu);
+    // Messung auch im Protokoll festhalten
+    if (ec !== null || ph !== null) ereignis(grow, `Gemessen in ${P.anzeige(name)}: ${[ec !== null ? `EC ${zahl(ec)}` : '', ph !== null ? `pH ${zahl(ph)}` : ''].filter(Boolean).join(' · ')}`);
     z.messOffen = null;
     render(true); return;
   }
@@ -1485,6 +1514,11 @@ appEl.addEventListener('change', (ev) => {
     }
     render(true); return;
   }
+  if ((t.name === 'laeuft' || t.id === 'stand') && t.form && t.form.id === 'growform') {
+    const g = Object.fromEntries(new FormData(t.form).entries());
+    t.form.outerHTML = growFormular({ ...g, kanne: zahlAus(g.kanne) || 5 }, true);
+    return;
+  }
   if (t.id === 'typ') {
     // Formular mit passenden Feldern neu zeichnen, Eingaben übernehmen
     const form = t.form;
@@ -1543,6 +1577,13 @@ appEl.addEventListener('click', async (ev) => {
     try { const r = await z.installEvent.userChoice; if (r && r.outcome === 'accepted') z.installiert = true; } catch (e) { console.warn(e); }
     z.installEvent = null;
     render(true);
+    return;
+  }
+  if (a === 'datum-aendern') {
+    // Direkt zu "Daten ändern" und das passende Datumsfeld öffnen
+    z.tab = 'grow'; merke('tab', z.tab); render(true);
+    const feld = document.getElementById(k.dataset.feld);
+    if (feld) { feld.scrollIntoView({ block: 'center' }); feld.focus(); try { feld.showPicker && feld.showPicker(); } catch (e) { /* nicht überall erlaubt */ } }
     return;
   }
   if (a === 'anleitung-teil') { z.anleitungTeil = k.dataset.teil; render(true); window.scrollTo(0, 0); return; }
