@@ -79,6 +79,9 @@ async function start() {
     history.replaceState(null, '', location.pathname);
     starteAktion();
   }
+  // Rückkehr von der Firebase-Bestätigungsseite ("Weiter")
+  else if (q.get('bestaetigt')) { z.aktion = { modus: 'verifyEmail', zustand: 'fertig' }; history.replaceState(null, '', location.pathname); }
+  else if (q.get('passwort')) { z.aktion = { modus: 'resetPassword', zustand: 'fertig' }; history.replaceState(null, '', location.pathname); }
   z.store.onUser((u) => {
     abos.forEach((f) => f && f()); abos = [];
     if (eintragAbo) { eintragAbo(); eintragAbo = null; }
@@ -282,7 +285,7 @@ function renderLogin(meldung = '', modus = z.loginModus || 'anmelden', gut = fal
 
 const fehlertext = (e) => {
   const c = (e && e.code) || '';
-  if (c.includes('invalid-credential') || c.includes('wrong-password') || c.includes('user-not-found')) return 'E-Mail oder Passwort falsch.';
+  if (c.includes('invalid-credential') || c.includes('wrong-password') || c.includes('user-not-found')) return z.user ? 'Das bisherige Passwort stimmt nicht.' : 'E-Mail oder Passwort falsch.';
   if (c.includes('email-already-in-use')) return 'Für diese E-Mail gibt es schon ein Konto.';
   if (c.includes('weak-password')) return 'Das Passwort braucht mindestens 6 Zeichen.';
   if (c.includes('invalid-email')) return 'Das sieht nicht nach einer gültigen E-Mail-Adresse aus.';
@@ -292,7 +295,7 @@ const fehlertext = (e) => {
 };
 
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
-const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Nährstoffe']];
+const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Nährstoffe'], ['konto', 'Konto']];
 const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);
 const istEinst = () => einstTabs().some(([k]) => k === z.tab);
 
@@ -334,6 +337,7 @@ function renderHaupt() {
     if (z.tab === 'wasser') html += tabWasser();
     if (z.tab === 'grundwerte') html += tabGrundwerte();
     if (z.tab === 'nutzer') html += tabNutzer();
+    if (z.tab === 'konto') html += tabKonto();
     appEl.innerHTML = html;
     return;
   }
@@ -842,6 +846,24 @@ function tabLampen() {
     <div class="knopfreihe"><button class="zweit" data-aktion="lampe-neu">+ Neue Lampe</button></div>`;
 }
 
+function tabKonto() {
+  return `<div class="karte"><h2 style="margin-top:0">Angemeldet als</h2>
+      <p>${esc((z.user && z.user.email) || '')}</p>
+      <div class="knopfreihe"><button class="zweit" data-aktion="abmelden">Abmelden</button></div></div>
+    <form class="karte" data-form="pwneu" id="pwneuform">
+      <h2 style="margin-top:0">Passwort ändern</h2>
+      <p class="klein">Geht sofort, ohne E-Mail. Zur Sicherheit wird dein bisheriges Passwort abgefragt.</p>
+      <label for="pwalt">Bisheriges Passwort</label>
+      <input id="pwalt" name="alt" type="password" autocomplete="current-password" required>
+      <label for="pwneu1">Neues Passwort (mindestens 6 Zeichen)</label>
+      <input id="pwneu1" name="neu" type="password" autocomplete="new-password" minlength="6" required>
+      <label for="pwneu2">Neues Passwort wiederholen</label>
+      <input id="pwneu2" name="neu2" type="password" autocomplete="new-password" minlength="6" required>
+      ${z.pwMeldung ? `<p class="${z.pwMeldung.gut ? 'hinweis' : 'fehler'}">${esc(z.pwMeldung.text)}</p>` : ''}
+      <div class="knopfreihe"><button type="submit">Passwort ändern</button></div>
+    </form>`;
+}
+
 function tabNutzer() {
   const datum = (t) => (t ? new Date(t).toLocaleDateString('de-DE') : '');
   const anfragen = z.anfragen.map((a) => `<div class="eintrag">
@@ -984,6 +1006,12 @@ appEl.addEventListener('submit', async (ev) => {
   const form = ev.target;
   const fd = new FormData(form);
 
+  if (form.id === 'pwneuform') {
+    if (fd.get('neu') !== fd.get('neu2')) { z.pwMeldung = { text: 'Die beiden neuen Passwörter stimmen nicht überein.' }; render(true); return; }
+    try { await z.store.passwortAendern(fd.get('alt'), fd.get('neu')); z.pwMeldung = { text: 'Dein Passwort ist geändert.', gut: true }; }
+    catch (e) { z.pwMeldung = { text: fehlertext(e) }; }
+    render(true); return;
+  }
   if (form.id === 'resetform') {
     const a = z.aktion;
     if (fd.get('pw') !== fd.get('pw2')) { a.meldung = 'Die beiden Passwörter stimmen nicht überein.'; render(true); return; }

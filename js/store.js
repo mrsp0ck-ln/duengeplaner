@@ -16,6 +16,8 @@ export async function firebaseStore(config, onStatus) {
   const app = initializeApp(config);
   const auth = authMod.getAuth(app);
   auth.languageCode = 'de'; // E-Mails von Firebase auf Deutsch
+  // Nach dem Klick in der E-Mail führt "Weiter" zurück in die App
+  const zurueck = (parameter) => ({ url: location.origin + location.pathname + '?' + parameter });
   const db = fs.initializeFirestore(app, {
     localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }),
   });
@@ -40,15 +42,21 @@ export async function firebaseStore(config, onStatus) {
     anmelden: (email, pw) => authMod.signInWithEmailAndPassword(auth, email, pw),
     registrieren: async (email, pw) => {
       const r = await authMod.createUserWithEmailAndPassword(auth, email, pw);
-      try { await authMod.sendEmailVerification(r.user); } catch (e) { console.warn('Bestätigungsmail', e); }
+      try { await authMod.sendEmailVerification(r.user, zurueck('bestaetigt=1')); } catch (e) { console.warn('Bestätigungsmail', e); }
       return r;
     },
-    bestaetigungSenden: () => authMod.sendEmailVerification(auth.currentUser),
+    bestaetigungSenden: () => authMod.sendEmailVerification(auth.currentUser, zurueck('bestaetigt=1')),
     // Links aus den E-Mails (eigene Aktions-URL): Adresse bestätigen, Passwort neu setzen
     aktionAnwenden: async (code) => { await authMod.applyActionCode(auth, code); if (auth.currentUser) await auth.currentUser.reload(); },
     resetPruefen: (code) => authMod.verifyPasswordResetCode(auth, code),
     resetSetzen: (code, pw) => authMod.confirmPasswordReset(auth, code, pw),
-    passwortVergessen: (email) => authMod.sendPasswordResetEmail(auth, email),
+    // Passwort ändern, während man angemeldet ist: altes Passwort prüfen, neues setzen, keine E-Mail nötig
+    passwortAendern: async (alt, neu) => {
+      const u = auth.currentUser;
+      await authMod.reauthenticateWithCredential(u, authMod.EmailAuthProvider.credential(u.email, alt));
+      await authMod.updatePassword(u, neu);
+    },
+    passwortVergessen: (email) => authMod.sendPasswordResetEmail(auth, email, zurueck('passwort=neu')),
     abmelden: () => authMod.signOut(auth),
 
     onGrows(cb, onFehler) {
@@ -187,7 +195,7 @@ export function lokalerStore() {
     modus: 'demo',
     onUser(cb) { cb({ uid: 'demo', email: 'Demo-Modus (nur dieses Gerät)' }); return () => {}; },
     anmelden: async () => {}, registrieren: async () => {}, passwortVergessen: async () => {}, bestaetigungSenden: async () => {},
-    aktionAnwenden: async () => {}, resetPruefen: async () => 'demo@beispiel.de', resetSetzen: async () => {},
+    aktionAnwenden: async () => {}, resetPruefen: async () => 'demo@beispiel.de', resetSetzen: async () => {}, passwortAendern: async () => {},
     abmelden: async () => {},
     onGrows(cb) {
       return abo(() => cb(Object.entries(daten.grows).map(([id, g]) => ({ id, ...g }))
