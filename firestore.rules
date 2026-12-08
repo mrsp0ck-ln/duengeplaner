@@ -12,6 +12,16 @@ service cloud.firestore {
         ];
     }
 
+    function admin() {
+      return request.auth != null && request.auth.token.email.lower() == 'admin@example.com';
+    }
+
+    // Feedback: jeder Freigeschaltete darf schreiben, nur der Admin lesen, ändern und löschen.
+    match /feedback/{id} {
+      allow create: if freigeschaltet() && request.resource.data.uid == request.auth.uid;
+      allow read, update, delete: if admin();
+    }
+
     // Jeder sieht und ändert nur seine eigenen Daten.
     match /users/{uid}/{dokument=**} {
       allow read, write: if freigeschaltet() && request.auth.uid == uid;

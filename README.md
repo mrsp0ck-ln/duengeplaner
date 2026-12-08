@@ -33,6 +33,8 @@ Ohne Einrichtung läuft die App im **Demo-Modus**: ohne Login, Daten nur auf dem
 
 In diesem Repository `js/firebase-config.js` öffnen, auf den Stift klicken und `export const firebaseConfig = null;` durch den kopierten Block ersetzen, also `export const firebaseConfig = { apiKey: "…", … };`. Speichern mit **Commit changes**.
 
+Darunter bei `adminEmail` deine eigene E-Mail-Adresse eintragen (klein geschrieben). Nur diese Adresse sieht im Bereich Feedback, was die anderen geschrieben haben. Dieselbe Adresse in `firestore.rules` statt `admin@example.com` eintragen.
+
 Die Werte in der Konfiguration sind nicht geheim. Geschützt werden die Daten durch Login und Regeln.
 
 ### 3. GitHub Pages einschalten

@@ -13,3 +13,7 @@
 // };
 
 export const firebaseConfig = null;
+
+// E-Mail-Adresse, die das Feedback aller Nutzer im Reiter Feedback sehen darf (klein geschrieben).
+// Dieselbe Adresse in firestore.rules bei "admin" eintragen.
+export const adminEmail = '';

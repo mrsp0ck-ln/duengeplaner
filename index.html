@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="de" data-ansicht="dunkel">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Düngeplaner</title>
-  <meta name="theme-color" content="#2f6b3a">
+  <meta name="theme-color" content="#1f4d29">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -13,11 +13,8 @@
 </head>
 <body>
   <header class="kopf">
-    <div class="marke">Düngeplaner</div>
-    <div class="kopf-rechts">
-      <span id="sync" class="sync" title="Synchronisierung"></span>
-      <button id="abmelden" class="link-knopf" hidden>Abmelden</button>
-    </div>
+    <div class="kopf-oben"><div class="marke">Düngeplaner<span class="beta">Beta</span></div><span id="sync" class="sync"></span><button id="feedback" class="kopf-feedback">Feedback</button><button id="abmelden" class="link-knopf" hidden>Abmelden</button></div>
+    <nav class="kopf-nav"><button id="anleitung" class="kopf-knopf">Anleitung</button><button id="einstellungen" class="kopf-knopf">Einstellungen</button></nav>
   </header>
   <main id="app"><p class="laedt">Lädt …</p></main>
   <script type="module" src="js/app.js"></script>

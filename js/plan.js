@@ -2,36 +2,60 @@
 // Reine Funktionen ohne Browser- oder Firebase-Abhängigkeit, damit sie testbar bleiben.
 // Alle Mengen in ml Stammlösung (100 g Salz auf 1 L, also 1 ml = 0,1 g).
 
-export const STOFFE = ['blau', 'rot', 'mkp'];
-
-// Grundwerte je Phase: Hakaphos und MKP in ml pro Liter Gießwasser,
-// caZiel = Calcium in mg/l, das in der fertigen Lösung stehen soll (Wasser + Calcinit).
-export const STANDARD_GRUNDWERTE = {
+// Nährstoffziele je Phase in mg/l in der fertigen Gießlösung (Wasser + Dünger).
+// Daraus werden die ml Stammlösung berechnet:
+//   n  = Stickstoff, bestimmt Hakaphos Blau im Wachstum
+//   k  = Kalium, bestimmt Hakaphos Rot in der Blüte
+//   p  = Phosphor, bestimmt zusammen mit k die MKP-Menge (nur wenn > 0)
+//   ca = Calcium, bestimmt Calcinit bzw. CalMag (abzüglich Calcium im Wasser)
+export const STANDARD_ZIELE = {
   photo: {
-    w12:         { blau: 0, rot: 0, mkp: 0, caZiel: 0 },
-    wachstum:    { blau: 5, rot: 0, mkp: 0, caZiel: 80 },
-    uebergang:   { blau: 0, rot: 4, mkp: 0, caZiel: 100 },
-    bluete13:    { blau: 0, rot: 5, mkp: 0, caZiel: 100 },
-    hauptbluete: { blau: 0, rot: 5, mkp: 1, caZiel: 80 },
-    runter:      { blau: 0, rot: 2, mkp: 0, caZiel: 60 },
-    wasser:      { blau: 0, rot: 0, mkp: 0, caZiel: 0 },
+    w12:         {},
+    wachstum:    { n: 100, ca: 80 },
+    uebergang:   { k: 80, ca: 100 },
+    bluete13:    { k: 100, ca: 100 },
+    hauptbluete: { k: 130, p: 50, ca: 80 },
+    runter:      { k: 45, ca: 60 },
+    wasser:      {},
   },
   auto: {
-    w1:          { blau: 0, rot: 0, mkp: 0, caZiel: 0 },
-    wachstum:    { blau: 4, rot: 0, mkp: 0, caZiel: 80 },
-    bluete12:    { blau: 0, rot: 3, mkp: 0, caZiel: 90 },
-    hauptbluete: { blau: 0, rot: 4, mkp: 1, caZiel: 80 },
-    runter:      { blau: 0, rot: 2, mkp: 0, caZiel: 60 },
-    wasser:      { blau: 0, rot: 0, mkp: 0, caZiel: 0 },
+    w1:          {},
+    wachstum:    { n: 90, ca: 80 },
+    bluete12:    { k: 60, ca: 90 },
+    hauptbluete: { k: 105, p: 40, ca: 80 },
+    runter:      { k: 40, ca: 60 },
+    wasser:      {},
   },
 };
+// Welche Ziele eine Phase hat (für die Eingabe der Grundwerte)
+export function zielFelder(typ, key) {
+  const z = STANDARD_ZIELE[typ][key];
+  return Object.keys(z);
+}
 
-// Nährstoffe je ml Stammlösung (100 g/L, also 0,1 g Salz):
-// Calcinit 26 % CaO = 18,6 % Ca; Hakaphos Blau 2 % MgO, Rot 4 % MgO (MgO x 0,603 = Mg).
-export const CA_JE_ML_CALCINIT = 18.6;
-export const MG_JE_ML = { blau: 1.2, rot: 2.4 };
+// Zusammensetzung der Dünger in Prozent (Etikett)
+export const DUENGER = {
+  blau:     { name: 'Hakaphos Blau 15-10-15(+2)', n: 15, p2o5: 10, k2o: 15, mgo: 2 },
+  rot:      { name: 'Hakaphos Rot 8-12-24(+4)', n: 8, p2o5: 12, k2o: 24, mgo: 4 },
+  mkp:      { name: 'MKP 0-52-34', n: 0, p2o5: 52, k2o: 34, mgo: 0 },
+  calcinit: { name: 'YaraLiva Calcinit 15,5 % N, 26 % CaO', n: 15.5, cao: 26 },
+};
+// mg Reinnährstoff je ml Stammlösung (100 g/L = 0,1 g Salz je ml = 100 mg)
+const P_AUS_P2O5 = 0.4364, K_AUS_K2O = 0.8301, MG_AUS_MGO = 0.6030, CA_AUS_CAO = 0.7147;
+function jeMl(d) {
+  return {
+    n: d.n || 0,
+    p: (d.p2o5 || 0) * P_AUS_P2O5,
+    k: (d.k2o || 0) * K_AUS_K2O,
+    mg: (d.mgo || 0) * MG_AUS_MGO,
+    ca: (d.cao || 0) * CA_AUS_CAO,
+  };
+}
+export const JE_ML = Object.fromEntries(Object.entries(DUENGER).map(([k, d]) => [k, jeMl(d)]));
+// Canna CalMag: Hersteller nennt keine genauen Gehalte; Annahme ca. 58 mg Calcium je ml
+export const CALMAG_CA_JE_ML = 58;
 // grobe EC-Erhöhung je ml/L Stammlösung (mS/cm), nur als Anhaltspunkt
-export const EC_JE_ML = { blau: 0.10, rot: 0.10, mkp: 0.07, calcinit: 0.12 };
+export const EC_JE_ML = { blau: 0.10, rot: 0.10, mkp: 0.07, calcinit: 0.12, calmag: 0.3 };
 
 // Wird verwendet, solange keine eigenen Wasserwerte eingetragen sind.
 export const WASSER_ANNAHME = { ca: 40, mg: 8, ec: 0.5, kh: 7, ph: 7.5 };
@@ -46,10 +70,26 @@ export function wasserWirksam(wasser) {
   return { ...w, eigen };
 }
 
-// Calcinit-Menge (ml/L, ganze ml) aus Calcium-Ziel und Calcium im Wasser.
-export function calcinitAusZiel(caZiel, caWasser) {
-  if (!caZiel) return 0;
-  return Math.max(0, Math.round((caZiel - caWasser) / CA_JE_ML_CALCINIT));
+// Berechnet ml Stammlösung je Liter (ungerundet) aus den Zielen.
+export function berechneProLiter(ziel, wasser) {
+  const w = wasserWirksam(wasser);
+  const J = JE_ML;
+  const r = { blau: 0, rot: 0, mkp: 0, calcinit: 0 };
+  if (ziel.ca) r.calcinit = Math.max(0, (ziel.ca - w.ca) / J.calcinit.ca);
+  if (ziel.n) r.blau = Math.max(0, (ziel.n - r.calcinit * J.calcinit.n) / J.blau.n);
+  if (ziel.k) {
+    if (ziel.p) {
+      // zwei Gleichungen: K und P aus Rot und MKP
+      const det = J.rot.k * J.mkp.p - J.mkp.k * J.rot.p;
+      r.rot = (ziel.k * J.mkp.p - J.mkp.k * ziel.p) / det;
+      r.mkp = (J.rot.k * ziel.p - ziel.k * J.rot.p) / det;
+      if (r.mkp < 0) { r.mkp = 0; r.rot = ziel.k / J.rot.k; }
+      if (r.rot < 0) { r.rot = 0; r.mkp = ziel.k / J.mkp.k; }
+    } else {
+      r.rot = ziel.k / J.rot.k;
+    }
+  }
+  return r;
 }
 
 export const BLUETEDAUER = {
@@ -60,7 +100,7 @@ export const BLUETEDAUER = {
 // Feste Bezeichnungen der Phasen (für die Grundwerte-Tabelle).
 export const PHASEN_NAMEN = {
   photo: {
-    w12: 'Wachstum W1–2', wachstum: 'Wachstum ab W3', uebergang: 'Übergang 12/12 bis Blütenansätze',
+    w12: 'Wachstum W1–2', wachstum: 'Wachstum ab W3', uebergang: 'Wachstum Stretch',
     bluete13: 'Blüte W1–3', hauptbluete: 'Hauptblüte', runter: 'Vorletzte Blütewoche', wasser: 'Letzte Blütewoche',
   },
   auto: {
@@ -125,57 +165,60 @@ function phasenRoh(e) {
   const { typ, u, s, b, L } = e;
   if (typ === 'photo') {
     return [
-      { key: 'w12', name: 'Wachstum W1–2: nur Wasser', von: u, bis: u + 13, ec: '–', hinweis: 'Lightmix ist vorgedüngt. Nur Wasser mit pH 6,2–6,5.' },
+      { key: 'w12', name: 'Wachstum W1–2: nur Wasser', von: u, bis: Math.min(u + 13, s - 1), ec: '–', hinweis: 'Lightmix ist vorgedüngt. Nur Wasser mit pH 6,2–6,5.' },
       { key: 'wachstum', name: 'Wachstum ab W3', von: u + 14, bis: s - 1, ec: '1,2–1,4', hinweis: 'Bei jeder Gabe düngen.' },
-      { key: 'uebergang', name: 'Übergang 12/12 bis Blütenansätze', von: s, bis: b - 1, ec: '1,3–1,5', hinweis: 'Von Blau auf Rot umstellen.' },
-      { key: 'bluete13', name: 'Blüte W1–3 (Streckphase)', von: b, bis: b + 20, ec: '1,3–1,6', hinweis: 'Höchster Calcium-Bedarf.' },
+      { key: 'uebergang', name: 'Wachstum Stretch (12/12 bis Blütenansätze)', von: s, bis: b - 1, ec: '1,3–1,5', hinweis: 'Von Blau auf Rot umstellen.' },
+      { key: 'bluete13', name: 'Blüte W1–3', von: b, bis: b + 20, ec: '1,3–1,6', hinweis: 'Höchster Calcium-Bedarf.' },
       { key: 'hauptbluete', name: `Blüte W4–W${L - 2} (Hauptblüte)`, von: b + 21, bis: b + 7 * (L - 2) - 1, ec: '1,3–1,6', hinweis: 'MKP dazu.' },
       { key: 'runter', name: `Blüte W${L - 1}: runterfahren`, von: b + 7 * (L - 2), bis: b + 7 * (L - 1) - 1, ec: '0,9–1,1', hinweis: 'Dosis etwa halbieren.' },
       { key: 'wasser', name: `Blüte W${L}: nur Wasser`, von: b + 7 * (L - 1), bis: b + 7 * L - 1, ec: '–', hinweis: 'Nur Wasser mit pH 6,2–6,5.' },
     ];
   }
   return [
-    { key: 'w1', name: 'Wachstum W1: nur Wasser', von: u, bis: u + 6, ec: '–', hinweis: 'Lightmix ist vorgedüngt. Nur Wasser mit pH 6,2–6,5.' },
+    { key: 'w1', name: 'Wachstum W1: nur Wasser', von: u, bis: Math.min(u + 6, b - 1), ec: '–', hinweis: 'Lightmix ist vorgedüngt. Nur Wasser mit pH 6,2–6,5.' },
     { key: 'wachstum', name: 'Wachstum ab W2', von: u + 7, bis: b - 1, ec: '1,0–1,2', hinweis: 'Bei jeder Gabe düngen.' },
-    { key: 'bluete12', name: 'Blüte W1–2 (Streckphase)', von: b, bis: b + 13, ec: '1,2–1,5', hinweis: 'Von Blau auf Rot umstellen.' },
+    { key: 'bluete12', name: 'Blüte W1–2', von: b, bis: b + 13, ec: '1,2–1,5', hinweis: 'Von Blau auf Rot umstellen.' },
     { key: 'hauptbluete', name: `Blüte W3–W${L - 2} (Hauptblüte)`, von: b + 14, bis: b + 7 * (L - 2) - 1, ec: '1,4–1,6', hinweis: 'MKP dazu.' },
     { key: 'runter', name: `Blüte W${L - 1}: runterfahren`, von: b + 7 * (L - 2), bis: b + 7 * (L - 1) - 1, ec: '0,9–1,1', hinweis: 'Dosis etwa halbieren.' },
     { key: 'wasser', name: `Blüte W${L}: nur Wasser`, von: b + 7 * (L - 1), bis: b + 7 * L - 1, ec: '–', hinweis: 'Nur Wasser mit pH 6,2–6,5.' },
   ];
 }
 
-// Mengen pro Liter und pro Kanne. CalMag: 1 ml entspricht etwa 3 ml Calcinit-Stammlösung.
-export function mengen(werte, kanne, calcium, wasser) {
+// Mengen pro Kanne (ganze ml) mit Startmenge in Prozent, dazu was in der Lösung landet.
+export function mengen(ziel, kanne, calcium, wasser, prozent = 100) {
   const w = wasserWirksam(wasser);
   const k = Number(kanne) || 5;
-  const r = (x) => Math.round(x * k * 10) / 10;
-  const proLiter = {
-    blau: werte.blau || 0,
-    rot: werte.rot || 0,
-    mkp: werte.mkp || 0,
-    calcinit: calcinitAusZiel(werte.caZiel, w.ca),
+  const f = (Number(prozent) || 100) / 100;
+  const roh = berechneProLiter(ziel, wasser);
+  const kan = (x) => Math.round(x * k * f);
+  const proKanne = { blau: kan(roh.blau), rot: kan(roh.rot), mkp: kan(roh.mkp), calcinit: kan(roh.calcinit) };
+  const caBedarf = roh.calcinit * JE_ML.calcinit.ca; // mg/l Calcium, das zugegeben werden soll
+  proKanne.calmag = Math.round(caBedarf * k * f / CALMAG_CA_JE_ML);
+  const calmag = calcium === 'calmag';
+  proKanne.calcium = calmag ? proKanne.calmag : proKanne.calcinit;
+  // tatsächlich zugegeben je Liter (nach Rundung)
+  const ist = (x) => x / k;
+  const J = JE_ML;
+  const b = ist(proKanne.blau), r = ist(proKanne.rot), m = ist(proKanne.mkp);
+  const c = calmag ? 0 : ist(proKanne.calcinit);
+  const cm = calmag ? ist(proKanne.calmag) : 0;
+  const loesung = {
+    n: Math.round(b * J.blau.n + r * J.rot.n + c * J.calcinit.n),
+    p: Math.round(b * J.blau.p + r * J.rot.p + m * J.mkp.p),
+    k: Math.round(b * J.blau.k + r * J.rot.k + m * J.mkp.k),
+    ca: Math.round(w.ca + c * J.calcinit.ca + cm * CALMAG_CA_JE_ML),
+    mg: Math.round(w.mg + b * J.blau.mg + r * J.rot.mg),
+    ecErwartet: Math.round((w.ec + b * EC_JE_ML.blau + r * EC_JE_ML.rot + m * EC_JE_ML.mkp
+      + c * EC_JE_ML.calcinit + cm * EC_JE_ML.calmag) * 10) / 10,
+    istGabe: b + r + m + c + cm > 0,
   };
-  const calcinitKanne = r(proLiter.calcinit);
-  const istGabe = proLiter.blau + proLiter.rot + proLiter.mkp + proLiter.calcinit > 0;
-  const ca = w.ca + proLiter.calcinit * CA_JE_ML_CALCINIT;
-  const mg = w.mg + proLiter.blau * MG_JE_ML.blau + proLiter.rot * MG_JE_ML.rot;
-  const ec = w.ec + proLiter.blau * EC_JE_ML.blau + proLiter.rot * EC_JE_ML.rot
-    + proLiter.mkp * EC_JE_ML.mkp + proLiter.calcinit * EC_JE_ML.calcinit;
+  const rund1 = (x) => Math.round(x * 10) / 10;
   return {
-    proLiter: { ...proLiter, calmag: Math.round(proLiter.calcinit / 3 * 10) / 10 },
-    proKanne: {
-      blau: r(proLiter.blau),
-      rot: r(proLiter.rot),
-      mkp: r(proLiter.mkp),
-      calcium: calcium === 'calmag' ? Math.round(calcinitKanne / 3) : calcinitKanne,
-    },
-    calcium: calcium === 'calmag' ? 'calmag' : 'calcinit',
-    loesung: {
-      ca: Math.round(ca),
-      mg: Math.round(mg),
-      ecErwartet: Math.round(ec * 10) / 10,
-      istGabe,
-    },
+    proLiter: { blau: rund1(b), rot: rund1(r), mkp: rund1(m), calcinit: rund1(ist(proKanne.calcinit)), calmag: rund1(ist(proKanne.calmag)) },
+    proKanne,
+    calcium: calmag ? 'calmag' : 'calcinit',
+    loesung,
+    prozent: Math.round(f * 100),
   };
 }
 
@@ -183,15 +226,18 @@ export function mengen(werte, kanne, calcium, wasser) {
 export function plan(grow, grundwerte, wasser, heuteTag = null) {
   const e = eckdaten(grow, heuteTag);
   if (!e) return null;
-  const gw = (grundwerte && grundwerte[e.typ]) || STANDARD_GRUNDWERTE[e.typ];
+  const gw = (grundwerte && grundwerte.ziele && grundwerte.ziele[e.typ]) || {};
   const phasen = phasenRoh(e).map((p) => {
-    const werte = { ...STANDARD_GRUNDWERTE[e.typ][p.key], ...(gw[p.key] || {}) };
+    const erlaubt = zielFelder(e.typ, p.key);
+    const werte = { ...STANDARD_ZIELE[e.typ][p.key] };
+    for (const f of erlaubt) if (gw[p.key] && gw[p.key][f] !== undefined && gw[p.key][f] !== null) werte[f] = Number(gw[p.key][f]);
     return {
       ...p,
       entfaellt: p.bis < p.von,
       vonIso: isoAus(p.von),
       bisIso: isoAus(p.bis),
-      ...mengen(werte, grow.kanne, grow.calcium, wasser),
+      ziel: werte,
+      ...mengen(werte, grow.kanne, grow.calcium, wasser, grow.startProzent ?? 100),
     };
   });
   return { eckdaten: e, phasen };
@@ -209,7 +255,7 @@ export function status(grow, grundwerte, iso, wasser) {
   if (!phase) return { zustand: 'ernte', plan: p };
   let woche;
   if (e.typ === 'photo' && t < e.s) woche = `Wachstum Woche ${Math.floor((t - e.u) / 7) + 1}`;
-  else if (e.typ === 'photo' && t < e.b) woche = `Übergang Tag ${t - e.s + 1}`;
+  else if (e.typ === 'photo' && t < e.b) woche = `Wachstum Stretch Woche ${Math.floor((t - e.s) / 7) + 1}, Tag ${t - e.s + 1} nach 12/12`;
   else if (e.typ === 'auto' && t < e.b) woche = `Wachstum Woche ${Math.floor((t - e.u) / 7) + 1}`;
   else woche = `Blüte Woche ${Math.floor((t - e.b) / 7) + 1} von ${e.L}`;
   return {
@@ -231,7 +277,7 @@ export function wochen(p) {
     if (ph.entfaellt) continue;
     let anker, art;
     if (ph.von < (e.typ === 'photo' ? e.s : e.b)) { anker = e.u; art = 'Wachstum'; }
-    else if (e.typ === 'photo' && ph.von < e.b) { anker = e.s; art = 'Übergang'; }
+    else if (e.typ === 'photo' && ph.von < e.b) { anker = e.s; art = 'Wachstum Stretch'; }
     else { anker = e.b; art = 'Blüte'; }
     for (let v = ph.von; v <= ph.bis;) {
       const nr = Math.floor((v - anker) / 7) + 1;
@@ -270,3 +316,36 @@ export function phHinweis(kh) {
   return basis + ' Bei hoher Karbonathärte ist deutlich mehr pH-Minus nötig: nach der Zugabe kurz warten und nachmessen.';
 }
 
+
+// Erste Blütenansätze gesehen: Blütewoche 1 beginnt an einem Montag.
+// Montag bis Mittwoch zählt die laufende Woche schon als Blütewoche 1, ab Donnerstag (Woche mehr als halb um) der nächste Montag.
+export function bluetestartAb(iso) {
+  const t = tagAus(iso);
+  const wt = (t + 3) % 7; // 0 = Montag … 6 = Sonntag (1.1.1970 war ein Donnerstag)
+  return isoAus(wt <= 2 ? t - wt : t - wt + 7);
+}
+
+export function wochentag(iso) {
+  return ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][(tagAus(iso) + 3) % 7];
+}
+
+// ---------- Licht ----------
+// DLI (mol/m²/Tag) = PPFD (µmol/m²/s) × Stunden × 3600 / 1 000 000
+export function dliAusPpfd(ppfd, stunden) { return ppfd * stunden * 0.0036; }
+export function ppfdAusDli(dli, stunden) { return dli / (stunden * 0.0036); }
+
+// PPFD bei einer Dimmstufe aus den gemessenen Punkten der Lampe (linear dazwischen)
+export function ppfdBei(lampe, prozent) {
+  const pkt = ((lampe && lampe.punkte) || []).filter((x) => x.p > 0 && x.ppfd > 0).sort((a, b) => a.p - b.p);
+  const p = Number(prozent);
+  if (!pkt.length || !p) return null;
+  if (p <= pkt[0].p) return pkt[0].ppfd * p / pkt[0].p;
+  for (let i = 1; i < pkt.length; i++) {
+    if (p <= pkt[i].p) {
+      const a = pkt[i - 1], b = pkt[i];
+      return a.ppfd + (b.ppfd - a.ppfd) * (p - a.p) / (b.p - a.p);
+    }
+  }
+  const l = pkt[pkt.length - 1];
+  return l.ppfd * p / l.p;
+}

@@ -11,12 +11,11 @@
   --grund: #f4f6f4;
   --radius: 12px;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-ansicht=dunkel] {
     --gruen: #6fbf7c; --gruen-hell: #1f3323; --blau: #7ea6ec; --rot: #ec8a8a; --gelb: #3a3320;
     --text: #e8ece9; --grau: #9aa39d; --linie: #333a35; --karte: #1d221f; --grund: #121513;
   }
-}
+
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body {
@@ -105,3 +104,119 @@ td input { padding: 6px; min-width: 56px; text-align: right; }
 .warnung { color: var(--rot); font-weight: 600; font-size: 14px; grid-column: 1 / -1; }
 
 .anmeldung { max-width: 380px; margin: 24px auto; }
+
+.mengenwahl { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; color: var(--text); }
+.mengenwahl select { width: auto; padding: 6px 8px; }
+button.mini { margin-top: 6px; padding: 5px 10px; font-size: 13px; background: var(--gruen-hell); color: var(--gruen); }
+tr.aktuell button.mini { background: var(--gruen); color: #fff; }
+tr.gabe td { padding: 4px 6px 6px 14px; font-size: 13px; color: var(--grau); border-bottom: 1px dashed var(--linie); }
+tr.gabe td { display: table-cell; }
+tr.gabe span { vertical-align: middle; }
+button.weg { background: none; color: var(--rot); padding: 2px 8px; margin-left: 6px; font-size: 14px; min-height: 28px; }
+.dose .wert small { font-size: 15px; font-weight: 600; }
+
+/* Farben der Dünger */
+:root { --c-blau: #2a5db0; --t-blau: #eaf0fb; --c-rot: #b23a3a; --t-rot: #fbecec; --c-mkp: #9a7300; --t-mkp: #fdf4d3; --c-ca: #5d6b74; --t-ca: #eef1f3; }
+:root[data-ansicht=dunkel] { --c-blau: #8fb2f0; --t-blau: #1b2638; --c-rot: #f09a9a; --t-rot: #3a2121; --c-mkp: #e8c65c; --t-mkp: #352e16; --c-ca: #c3ccd2; --t-ca: #262b2e; }
+
+th.c-blau, td.c-blau { background: var(--t-blau); color: var(--c-blau); }
+th.c-rot, td.c-rot { background: var(--t-rot); color: var(--c-rot); }
+th.c-mkp, td.c-mkp { background: var(--t-mkp); color: var(--c-mkp); }
+th.c-ca, td.c-ca { background: var(--t-ca); color: var(--c-ca); }
+td.c-blau, td.c-rot, td.c-mkp, td.c-ca { font-weight: 600; }
+/* aktuelle Woche: gleiche Farbtöne, nur kräftiger */
+:root { --s-blau: #d3e1f8; --s-rot: #f5d6d6; --s-mkp: #f8e7a4; --s-ca: #dce2e6; }
+:root[data-ansicht=dunkel] { --s-blau: #263a5e; --s-rot: #562e2e; --s-mkp: #4e4220; --s-ca: #363e43; }
+
+tr.aktuell td.c-blau { background: var(--s-blau); }
+tr.aktuell td.c-rot { background: var(--s-rot); }
+tr.aktuell td.c-mkp { background: var(--s-mkp); }
+tr.aktuell td.c-ca { background: var(--s-ca); }
+tr.aktuell td { border-top: 2px solid var(--gruen); border-bottom: 2px solid var(--gruen); }
+.dose.rot { background: var(--t-rot); } .dose.blau { background: var(--t-blau); }
+.dose.mkp { background: var(--t-mkp); } .dose.mkp .wert { color: var(--c-mkp); }
+.dose.ca { background: var(--t-ca); } .dose.ca .wert { color: var(--c-ca); }
+.dose.null { background: var(--grund); }
+.haken { display: inline-flex; align-items: center; gap: 4px; margin: 0; color: inherit; font-size: inherit; white-space: nowrap; }
+.haken input { width: 16px; height: 16px; margin: 0; }
+@media (max-width: 520px) {
+  table.plan th, table.plan td { padding: 8px 3px; }
+  table.plan td.zahl, table.plan th.zahl { font-size: 12.5px; }
+  table.plan td:first-child { font-size: 14px; }
+}
+@media (max-width: 520px) {
+  main { padding: 12px 8px; }
+  .karte { padding: 12px 10px; }
+  table.plan th, table.plan td { padding: 8px 2px; }
+  table.plan td.zahl, table.plan th.zahl { font-size: 12px; }
+  table.plan td:first-child { font-size: 13.5px; }
+  table.plan button.mini { padding: 4px 8px; }
+}
+.meilenstein { padding: 6px 0; border-bottom: 1px solid var(--linie); font-size: 15px; } .karte h2 + .meilenstein { padding-top: 0; }
+ol.schritte { padding-left: 22px; margin: 8px 0; }
+ol.schritte li { margin: 6px 0; }
+.t-blau { color: var(--c-blau); } .t-rot { color: var(--c-rot); } .t-mkp { color: var(--c-mkp); } .t-ca { color: var(--c-ca); }
+.fortschritt .meilenstein { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--linie); }
+.fortschritt .meilenstein:last-child { border-bottom: 0; }
+.fortschritt .meilenstein button[data-aktion=melden] { width: 100%; }
+.meilenstein.erledigt { color: var(--gruen); font-weight: 600; }
+button:disabled { background: var(--linie); color: var(--grau); cursor: not-allowed; }
+button.zweit-mini { background: transparent; border: 1px solid var(--linie); color: var(--grau); }
+.gemessen { font-size: 11px; color: var(--gruen); font-weight: 600; white-space: nowrap; }
+tr.messform form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+tr.messform input { width: 70px; padding: 6px; }
+.eintrag.ereignis .klein { color: var(--text); }
+.knoepfe { display: flex; gap: 4px; flex-wrap: nowrap; margin-top: 6px; }
+.knoepfe button.mini { margin-top: 0; padding: 4px 7px; font-size: 12px; }
+.gemessen { display: block; font-size: 11px; color: var(--gruen); font-weight: 600; white-space: normal; margin-top: 2px; }
+.haken { flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
+input.eng { width: 100%; min-width: 52px; max-width: 80px; padding: 6px; text-align: right; }
+table.licht td { vertical-align: middle; }
+.lichtzeile { font-size: 14px; margin: 6px 0; }
+.tabs.gleich button { flex: 1; }
+.kopf-knopf { background: rgba(255,255,255,.16); color: #fff; padding: 6px 10px; font-size: 13px; border-radius: 8px; }
+button.aktiv-knopf { background: var(--gruen); color: #fff; }
+.leiste h1 { font-size: 18px; }
+button.mini-breit { margin-top: 8px; padding: 8px 12px; font-size: 14px; }
+@media (max-width: 480px) {
+  .kopf { padding-left: 12px; padding-right: 12px; }
+  .marke { font-size: 16px; }
+  .kopf-rechts { gap: 6px; }
+  .kopf-knopf { padding: 5px 7px; font-size: 12px; }
+  .sync { max-width: 72px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; }
+}
+.sync { display: inline-flex; align-items: center; gap: 5px; }
+.punkt { width: 9px; height: 9px; border-radius: 50%; background: #fff; flex: none; }
+.punkt.ok { background: #8be09a; } .punkt.offline { background: #f0c05a; } .punkt.speichert { background: #9cc7ff; } .punkt.demo { background: #fff3c4; }
+@media (max-width: 480px) { .synctext { display: none; } .sync { max-width: none; } }
+.erledigt-fb { opacity: .55; }
+/* Kopfleiste: oben Name, Status, Feedback; darunter die zwei Hauptknöpfe */
+.kopf { display: block; padding-bottom: 10px; }
+.kopf-oben { display: flex; align-items: center; gap: 10px; }
+.kopf-oben .marke { flex: 1; }
+.kopf-nav { display: flex; gap: 8px; margin-top: 8px; }
+.kopf-knopf {
+  flex: 1; background: #fff; color: var(--gruen); font-weight: 700; font-size: 15px;
+  padding: 9px 12px; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.18);
+}
+.kopf-knopf.aktiv-kopf { background: #e6f0e7; outline: 2px solid #fff; }
+.kopf-feedback { background: transparent; border: 1px solid rgba(255,255,255,.7); color: #fff; padding: 5px 10px; font-size: 13px; font-weight: 600; }
+:root[data-ansicht=dunkel] .kopf-knopf { background: #e8f2ea; color: #1f4d29; }
+
+@media (min-width: 700px) { .kopf-nav { max-width: 420px; margin-left: auto; margin-top: -34px; } .kopf-oben { padding-right: 440px; } }
+@media (max-width: 480px) { .kopf-knopf { padding: 8px 10px; font-size: 14px; } }
+:root { color-scheme: light; }
+:root[data-ansicht=dunkel] { color-scheme: dark; }
+.beta { font-size: 11px; font-weight: 700; background: rgba(255,255,255,.2); border-radius: 6px; padding: 2px 6px; margin-left: 6px; vertical-align: middle; }
+.ansicht { display: inline-flex; border: 1px solid var(--linie); border-radius: 8px; overflow: hidden; }
+.ansicht button { background: transparent; color: var(--grau); border-radius: 0; padding: 6px 12px; font-size: 14px; }
+.ansicht button.an { background: var(--gruen); color: #fff; }
+/* dunkel: Kopfleiste tiefgrün, grüne Knöpfe mit dunkler Schrift für besseren Kontrast */
+:root[data-ansicht=dunkel] .kopf { background: #1f4d29; }
+:root[data-ansicht=dunkel] button:not(.zweit):not(.link-knopf):not(.gefahr):not(.weg):not(.kopf-knopf):not(.kopf-feedback):not(:disabled) { color: #0f2414; }
+:root[data-ansicht=dunkel] .tabs button { color: var(--grau) !important; }
+:root[data-ansicht=dunkel] .tabs button.aktiv { color: var(--gruen) !important; }
+:root[data-ansicht=dunkel] .ansicht button:not(.an) { color: var(--grau) !important; }
+:root[data-ansicht=dunkel] button.mini:not(tr.aktuell button) { color: var(--gruen); }
+:root[data-ansicht=dunkel] tr.aktuell button.mini { color: #0f2414; }
+:root[data-ansicht=dunkel] button.zweit-mini { color: var(--grau) !important; }

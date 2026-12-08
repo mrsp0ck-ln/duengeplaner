@@ -83,6 +83,36 @@ export async function firebaseStore(config, onStatus) {
     saveGrundwerte(gw) {
       schreib(fs.setDoc(fs.doc(db, pfad('einstellungen', 'grundwerte')), gw));
     },
+    onMesswerte(cb, onFehler) {
+      return fs.onSnapshot(fs.doc(db, pfad('einstellungen', 'messwerte')), (snap) => {
+        cb(snap.exists() ? snap.data() : {});
+      }, onFehler);
+    },
+    saveMesswerte(m) {
+      schreib(fs.setDoc(fs.doc(db, pfad('einstellungen', 'messwerte')), m));
+    },
+    // Feedback liegt außerhalb der Nutzerdaten, damit der Admin alles an einer Stelle sieht
+    sendeFeedback(f) {
+      const id = neueId();
+      schreib(fs.setDoc(fs.doc(db, 'feedback/' + id), { ...f, uid }));
+    },
+    onFeedback(cb, onFehler) {
+      const q = fs.query(fs.collection(db, 'feedback'), fs.orderBy('zeit', 'desc'));
+      return fs.onSnapshot(q, (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...d.data() }))), onFehler);
+    },
+    saveFeedback(f) {
+      const { id, ...d } = f;
+      schreib(fs.setDoc(fs.doc(db, 'feedback/' + id), d));
+    },
+    deleteFeedback(id) { schreib(fs.deleteDoc(fs.doc(db, 'feedback/' + id))); },
+    onLicht(cb, onFehler) {
+      return fs.onSnapshot(fs.doc(db, pfad('einstellungen', 'licht')), (snap) => {
+        cb(snap.exists() ? snap.data() : {});
+      }, onFehler);
+    },
+    saveLicht(l) {
+      schreib(fs.setDoc(fs.doc(db, pfad('einstellungen', 'licht')), l));
+    },
     onWasser(cb, onFehler) {
       return fs.onSnapshot(fs.doc(db, pfad('einstellungen', 'wasser')), (snap) => {
         cb(snap.exists() ? snap.data() : null);
@@ -139,6 +169,14 @@ export function lokalerStore() {
     deleteEintrag(growId, id) { delete (daten.eintraege[growId] || {})[id]; speichern(); },
     saveGrundwerte(gw) { daten.grundwerte = gw; speichern(); },
     onWasser(cb) { return abo(() => cb(daten.wasser || null)); },
+    onLicht(cb) { return abo(() => cb(daten.licht || {})); },
+    sendeFeedback(f) { const id = neueId(); daten.feedback = { ...(daten.feedback || {}), [id]: f }; speichern(); },
+    onFeedback(cb) { return abo(() => cb(Object.entries(daten.feedback || {}).map(([id, f]) => ({ id, ...f })).sort((a, b) => (b.zeit || 0) - (a.zeit || 0)))); },
+    saveFeedback(f) { const { id, ...d } = f; daten.feedback = { ...(daten.feedback || {}), [id]: d }; speichern(); },
+    deleteFeedback(id) { const f = { ...(daten.feedback || {}) }; delete f[id]; daten.feedback = f; speichern(); },
+    saveLicht(l) { daten.licht = l; speichern(); },
+    onMesswerte(cb) { return abo(() => cb(daten.messwerte || {})); },
+    saveMesswerte(m) { daten.messwerte = m; speichern(); },
     saveWasser(w) { daten.wasser = w; speichern(); },
   };
 }

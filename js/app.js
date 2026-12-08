@@ -1,4 +1,4 @@
-import { firebaseConfig } from './firebase-config.js';
+import { firebaseConfig, adminEmail } from './firebase-config.js';
 import { firebaseStore, lokalerStore } from './store.js';
 import * as P from './plan.js';
 
@@ -20,6 +20,12 @@ const z = {
   bearbeite: null, // Eintrag, der gerade bearbeitet wird
   meldung: null,
   renderAusstehend: false,
+  anzuchtBlau: lese('anzuchtBlau') === '1',
+  messwerte: {},
+  licht: {},
+  feedback: [],
+  feedbackDanke: false,
+  messOffen: null, // Woche, deren Messwert-Eingabe offen ist
 };
 let abos = [];
 let eintragAbo = null;
@@ -32,6 +38,15 @@ function esc(s) {
 const zahl = (x) => P.zahlDe(x);
 const heute = () => P.heuteIso();
 const aktuellerGrow = () => z.grows.find((g) => g.id === z.growId) || null;
+const istAdmin = () => z.store && (z.store.modus === 'demo' || (adminEmail && z.user && (z.user.email || '').toLowerCase() === adminEmail.toLowerCase()));
+const gaben = () => z.eintraege.filter((e) => e.art !== 'ereignis');
+
+// ---------- Darstellung: dunkel ist voreingestellt ----------
+function setzeAnsicht(a) {
+  document.documentElement.dataset.ansicht = a === 'hell' ? 'hell' : 'dunkel';
+  merke('ansicht', document.documentElement.dataset.ansicht);
+}
+setzeAnsicht(lese('ansicht') || 'dunkel');
 
 // ---------- Start ----------
 async function start() {
@@ -65,6 +80,9 @@ async function start() {
     }, fehler));
     abos.push(z.store.onGrundwerte((gw) => { z.grundwerte = gw; render(); }, fehler));
     abos.push(z.store.onWasser((w) => { z.wasser = w; render(); }, fehler));
+    abos.push(z.store.onMesswerte((m) => { z.messwerte = m || {}; render(); }, fehler));
+    abos.push(z.store.onLicht((l) => { z.licht = l || {}; render(); }, fehler));
+    if (istAdmin()) abos.push(z.store.onFeedback((f) => { z.feedback = f; render(); }, (e) => console.warn('Feedback', e)));
   });
 }
 
@@ -80,10 +98,13 @@ function waehleGrow(id, neuZeichnen = true) {
 
 function zeigeSync() {
   if (!z.store) return;
-  if (z.store.modus === 'demo') { syncEl.textContent = 'Demo-Modus'; return; }
-  if (!navigator.onLine) syncEl.textContent = '● Offline – wird später abgeglichen';
-  else if (z.sync.ausstehend) syncEl.textContent = '● Wird gespeichert …';
-  else syncEl.textContent = '● Synchronisiert';
+  let text, art;
+  if (z.store.modus === 'demo') { text = 'Demo-Modus'; art = 'demo'; }
+  else if (!navigator.onLine) { text = 'Offline – wird später abgeglichen'; art = 'offline'; }
+  else if (z.sync.ausstehend) { text = 'Wird gespeichert …'; art = 'speichert'; }
+  else { text = 'Synchronisiert'; art = 'ok'; }
+  syncEl.innerHTML = `<span class="punkt ${art}"></span><span class="synctext">${text}</span>`;
+  syncEl.title = text;
 }
 
 // ---------- Zeichnen ----------
@@ -132,40 +153,77 @@ const fehlertext = (e) => {
   return 'Das hat nicht geklappt: ' + (e && e.message ? e.message : c);
 };
 
+const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
+const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Nährstoffe']];
+const istEinst = () => EINST_TABS.some(([k]) => k === z.tab);
+
+function markiereKopf() {
+  const an = (id, aktiv) => { const el = document.getElementById(id); if (el) el.classList.toggle('aktiv-kopf', aktiv); };
+  an('anleitung', z.tab === 'anleitung');
+  an('einstellungen', istEinst());
+}
+
 function renderHaupt() {
+  markiereKopf();
   if (!aktuellerGrow() && z.grows.length) { waehleGrow(z.grows[0].id, false); }
   const grow = aktuellerGrow();
   const zeigeNeu = z.neuerGrow || !z.grows.length;
   let html = '';
   if (z.meldung) html += `<div class="hinweis">${esc(z.meldung)}</div>`;
 
+  if (z.tab === 'feedback') {
+    html += `<div class="leiste"><button class="zweit" data-aktion="zurueck">‹ Zurück zum Grow</button></div>` + tabFeedback();
+    appEl.innerHTML = html;
+    return;
+  }
+
+  // Anleitung: eigene Seite, kein Teil der Einstellungen
+  if (z.tab === 'anleitung') {
+    html += `<div class="leiste"><button class="zweit" data-aktion="zurueck">‹ Zurück zum Grow</button></div>` + tabAnleitung();
+    appEl.innerHTML = html;
+    return;
+  }
+
+  // Einstellungen: gelten fürs ganze Konto, eigene Navigation
+  if (istEinst()) {
+    html += `<div class="leiste"><button class="zweit" data-aktion="zurueck">‹ Zurück zum Grow</button><h1 style="margin:0">Einstellungen</h1></div>
+      <div class="leiste"><span class="klein">Darstellung</span><span class="ansicht">
+        <button data-aktion="ansicht" data-wert="dunkel" class="${document.documentElement.dataset.ansicht !== 'hell' ? 'an' : ''}">Dunkel</button>
+        <button data-aktion="ansicht" data-wert="hell" class="${document.documentElement.dataset.ansicht === 'hell' ? 'an' : ''}">Hell</button></span></div>
+      <nav class="tabs">${EINST_TABS.map(([k, t]) => `<button data-tab="${k}" class="${z.tab === k ? 'aktiv' : ''}">${t}</button>`).join('')}</nav>`;
+    if (z.tab === 'lampen') html += tabLampen();
+    if (z.tab === 'wasser') html += tabWasser();
+    if (z.tab === 'grundwerte') html += tabGrundwerte();
+    appEl.innerHTML = html;
+    return;
+  }
+
   if (z.grows.length) {
     html += `<div class="leiste">
       <select id="growwahl" aria-label="Grow wählen">
-        ${z.grows.map((g) => `<option value="${esc(g.id)}" ${g.id === z.growId ? 'selected' : ''}>${esc(g.name || 'Ohne Namen')} · ${g.typ === 'auto' ? 'Autoflower' : 'Photoperiode'}${g.abgeschlossen ? ' (abgeschlossen)' : ''}</option>`).join('')}
+        ${z.grows.map((g) => `<option value="${esc(g.id)}" ${g.id === z.growId ? 'selected' : ''}>${esc(g.name || 'Ohne Namen')} (${g.typ === 'auto' ? 'Auto' : 'Photo'})${g.abgeschlossen ? ' ✓' : ''}</option>`).join('')}
       </select>
+      ${zeigeNeu ? '' : `<button class="zweit ${z.tab === 'grow' ? 'aktiv-knopf' : ''}" data-tab="grow" title="Grow bearbeiten">Bearbeiten</button>`}
       <button class="zweit" data-aktion="neu">+ Neu</button>
     </div>`;
   }
 
   if (zeigeNeu) {
     html += `<h1>Neuer Grow</h1>` + growFormular({
-      typ: 'photo', bluetedauer: P.BLUETEDAUER.photo.standard, calcium: 'calcinit', kanne: 5, start: heute(),
+      typ: 'photo', bluetedauer: P.BLUETEDAUER.photo.standard, calcium: 'calcinit', kanne: 5, start: heute(), startProzent: 100,
     }, true);
     appEl.innerHTML = html;
     return;
   }
 
-  const tabs = [['heute', 'Heute'], ['plan', 'Plan'], ['protokoll', 'Protokoll'], ['grow', 'Grow'], ['wasser', 'Wasser'], ['grundwerte', 'Grundwerte']];
-  if (!tabs.some(([k]) => k === z.tab)) z.tab = 'heute';
-  html += `<nav class="tabs">${tabs.map(([k, t]) => `<button data-tab="${k}" class="${z.tab === k ? 'aktiv' : ''}">${t}</button>`).join('')}</nav>`;
+  if (z.tab !== 'grow' && !GROW_TABS.some(([k]) => k === z.tab)) z.tab = 'heute';
+  html += `<nav class="tabs gleich">${GROW_TABS.map(([k, t]) => `<button data-tab="${k}" class="${z.tab === k ? 'aktiv' : ''}">${t}</button>`).join('')}</nav>`;
 
   if (z.tab === 'heute') html += tabHeute(grow);
   if (z.tab === 'plan') html += tabPlan(grow);
   if (z.tab === 'protokoll') html += tabProtokoll(grow);
-  if (z.tab === 'grow') html += `<h1>Grow-Daten</h1>` + growFormular(grow, false);
-  if (z.tab === 'wasser') html += tabWasser();
-  if (z.tab === 'grundwerte') html += tabGrundwerte();
+  if (z.tab === 'grow') html += `<h1>Grow bearbeiten</h1>` + growFormular(grow, false);
+  if (z.tab === 'licht') html += tabLicht(grow);
   appEl.innerHTML = html;
 }
 
@@ -183,170 +241,313 @@ function tabHeute(grow) {
   let h = wasserHinweis();
   if (s.zustand === 'keinDatum') return h + `<div class="karte">Trag im Reiter <button class="link-knopf" data-tab="grow">Grow</button> das Startdatum ein.</div>`;
   const e = s.plan.eckdaten;
-  if (s.zustand === 'anzucht') {
-    return h + `<div class="karte"><div class="phase">Anzucht im Zwischentopf</div><div class="woche">Tag ${s.tag}</div>
-      <p>Lightmix ist vorgedüngt, meist reicht Wasser mit pH 6,2–6,5. Werden die Blätter hell, schwach mit Hakaphos Blau düngen: 2 ml/L (${zahl(2 * (Number(grow.kanne) || 5))} ml je ${zahl(Number(grow.kanne) || 5)} L), ohne Calcium.</p>
-      <p class="klein">Umtopfen in den Endtopf, wenn die Wurzeln 3–4 Tage unten sichtbar sind.</p>
-      <div class="knopfreihe"><button data-aktion="gabe">Gabe eintragen</button></div></div>` + meldeKarte(grow);
-  }
-  if (s.zustand === 'ernte') return h + `<div class="karte"><div class="phase">Erntezeit</div><p>Die geplante Blütezeit ist vorbei (Ernte ca. ${P.datumDe(P.isoAus(e.ernte))}).</p></div>`;
-
-  const ph = s.phase;
-  const k = ph.proKanne;
-  const pl = ph.proLiter;
   const kanne = Number(grow.kanne) || 5;
-  const dose = (name, wert, proL, klasse = '') => `<div class="dose ${klasse} ${wert ? '' : 'null'}">
-      <div class="name">${name}</div><div class="wert">${wert ? zahl(wert) : '–'}</div>
-      <div class="einheit">${wert ? `ml je ${zahl(kanne)} L · ${zahl(proL)} ml/L` : 'nichts'}</div></div>`;
-  const geschaetzt = [];
-  if (e.sGeschaetzt) geschaetzt.push('Umstellung auf 12/12');
-  if (e.bGeschaetzt) geschaetzt.push('erste Blütenansätze');
-
-  const letzte = z.eintraege[0];
-  let letzteHtml = '';
-  if (letzte) {
-    const tage = P.tagAus(heute()) - P.tagAus(letzte.datum);
-    letzteHtml = `<p class="klein">Letzte Gabe: ${P.datumDe(letzte.datum)}${tage === 0 ? ' (heute)' : tage > 0 ? ` (vor ${tage} Tag${tage === 1 ? '' : 'en'})` : ''}</p>`;
-    if (P.salzWarnung(letzte.ecLoesung, letzte.ecUntersetzer)) {
-      letzteHtml += `<div class="hinweis">Beim letzten Gießen lag die EC im Untersetzer deutlich über der Gießlösung. Die nächste Gabe nur mit Wasser (pH 6,2–6,5), danach normal weiter.</div>`;
+  let status;
+  if (s.zustand === 'anzucht') {
+    status = `<div class="karte"><div class="phase">Anzucht im Zwischentopf</div><div class="woche">Tag ${s.tag}</div>
+      <p class="klein">Lightmix ist vorgedüngt, meist reicht Wasser mit pH 6,2–6,5. Werden die Blätter hell, den Haken in der Blau-Spalte setzen, dann wird beim Gießen schwach Blau mit eingetragen. Umtopfen in den Endtopf, wenn die Wurzeln 3–4 Tage unten sichtbar sind.</p>
+      ${heuteGegossen()}</div>`;
+  } else if (s.zustand === 'ernte') {
+    status = `<div class="karte"><div class="phase">Erntezeit</div><p>Die geplante Blütezeit ist vorbei (Ernte ca. ${P.datumDe(P.isoAus(e.ernte))}).</p></div>`;
+  } else {
+    const ph = s.phase;
+    const k = ph.proKanne;
+    const pl = ph.proLiter;
+    const dose = (name, wert, proL, klasse = '') => `<div class="dose ${klasse} ${wert ? '' : 'null'}">
+        <div class="name">${name}</div><div class="wert">${wert ? `${zahl(wert)}<small> ml</small>` : '–'}</div>
+        <div class="einheit">${wert ? `je ${zahl(kanne)} L · ${zahl(proL)} ml/L` : 'nichts'}</div></div>`;
+    const geschaetzt = [];
+    if (e.sGeschaetzt) geschaetzt.push('Umstellung auf 12/12');
+    if (e.bGeschaetzt) geschaetzt.push('erste Blütenansätze');
+    const letzte = gaben()[0];
+    let letzteHtml = '';
+    if (letzte) {
+      const tage = P.tagAus(heute()) - P.tagAus(letzte.datum);
+      letzteHtml = `<p class="klein">Letzte Gabe: ${P.datumDe(letzte.datum)}${tage === 0 ? ' (heute)' : tage > 0 ? ` (vor ${tage} Tag${tage === 1 ? '' : 'en'})` : ''}</p>`;
     }
+    status = `<div class="karte">
+      <div class="status-kopf">
+        <div><div class="phase">${esc(ph.name)}</div><div class="woche">${esc(s.woche)}</div></div>
+        <div class="klein">Ernte ca. ${P.datumDe(P.isoAus(e.ernte))}${e.bGeschaetzt ? ' (geschätzt)' : ''}<br>noch ${s.tageBisErnte} Tage</div>
+      </div>
+      <div class="dosen">
+        ${dose('Hakaphos Blau', k.blau, pl.blau, 'blau')}
+        ${dose('Hakaphos Rot', k.rot, pl.rot, 'rot')}
+        ${dose('MKP', k.mkp, pl.mkp, 'mkp')}
+        ${dose(caName(ph.calcium), k.calcium, ph.calcium === 'calmag' ? pl.calmag : pl.calcinit, 'ca')}
+      </div>
+      ${ph.loesung.istGabe ? `<div class="knopfreihe" style="margin-top:4px">${mengenWahl(grow)}</div>
+      <p class="klein">Mehr bei hungrigen Pflanzen (untere Blätter werden früh hell), weniger bei braunen Blattspitzen.</p>` : ''}
+      ${geschaetzt.length ? `<p class="klein">Geschätzt, weil noch nicht gemeldet: ${geschaetzt.join(' und ')}.</p>` : ''}
+      ${lichtHeute(grow)}
+      ${letzteHtml}
+      ${heuteGegossen()}
+    </div>` + mischAnleitung(grow, ph);
   }
-
-  return h + `<div class="karte">
-    <div class="status-kopf">
-      <div><div class="phase">${esc(ph.name)}</div><div class="woche">${esc(s.woche)}</div></div>
-      <div class="klein">Ernte ca. ${P.datumDe(P.isoAus(e.ernte))}${e.bGeschaetzt ? ' (geschätzt)' : ''}<br>noch ${s.tageBisErnte} Tage</div>
-    </div>
-    <div class="dosen">
-      ${dose('Hakaphos Blau', k.blau, pl.blau, 'blau')}
-      ${dose('Hakaphos Rot', k.rot, pl.rot, 'rot')}
-      ${dose('MKP', k.mkp, pl.mkp)}
-      ${dose(caName(ph.calcium), k.calcium, ph.calcium === 'calmag' ? pl.calmag : pl.calcinit)}
-    </div>
-    <div class="werte">
-      <div>EC-Ziel<b>${ph.ec}</b></div>
-      ${ph.loesung.istGabe ? `<div>EC erwartet ca.<b>${zahl(ph.loesung.ecErwartet)}</b></div>
-      <div>Calcium in Lösung<b>ca. ${ph.loesung.ca} mg/l</b></div>
-      <div>Magnesium in Lösung<b>ca. ${ph.loesung.mg} mg/l</b></div>` : ''}
-    </div>
-    <p>${esc(ph.hinweis)}</p>
-    <p class="klein">${esc(P.phHinweis(z.wasser && z.wasser.kh))}</p>
-    ${ph.loesung.istGabe ? `<p class="klein">Reihenfolge: Leitungswasser, Hakaphos und MKP, umrühren, dann ${caName(ph.calcium)}, umrühren. Jetzt EC und pH messen, erst danach den pH bei Bedarf senken.</p>` : ''}
-    ${geschaetzt.length ? `<p class="klein">Geschätzt, weil noch nicht eingetragen: ${geschaetzt.join(' und ')}.</p>` : ''}
-    ${letzteHtml}
-    <div class="knopfreihe"><button data-aktion="gabe">Gabe eintragen</button></div>
-  </div>` + meldeKarte(grow);
+  return h + meldeKarte(grow) + status;
 }
 
-// Umstellung auf 12/12 bzw. erste Blütenansätze melden, sobald es so weit ist.
+function lichtHeute(grow) {
+  if (!lampeVon(grow)) return '';
+  const t = P.tagAus(heute());
+  const w = lichtWochen(grow).find((x) => t >= x.von && t <= x.bis);
+  if (!w) return '';
+  const i = lichtInfo(grow, w);
+  if (!i.prozent) return `<p class="klein">Licht: für diese Woche noch nichts geplant. <button class="link-knopf" data-tab="licht">Lichtplan</button></p>`;
+  return `<p class="lichtzeile">Licht diese Woche: <b>${i.prozent} %</b> · ${w.std} h · PPFD ca. ${rund(i.ppfd)} · DLI ca. <b>${rund1(i.dli)}</b></p>`;
+}
+
+// Schritt-für-Schritt-Anleitung für die Kanne dieser Phase
+function mischAnleitung(grow, ph) {
+  const kanne = zahl(Number(grow.kanne) || 5);
+  const k = ph.proKanne;
+  const ca = caName(ph.calcium);
+  const mw = messwert(grow, wocheHeute(grow));
+  const salze = [];
+  if (k.blau) salze.push(`<b class="t-blau">${zahl(k.blau)} ml Hakaphos Blau</b>`);
+  if (k.rot) salze.push(`<b class="t-rot">${zahl(k.rot)} ml Hakaphos Rot</b>`);
+  if (k.mkp) salze.push(`<b class="t-mkp">${zahl(k.mkp)} ml MKP</b>`);
+  const schritte = [];
+  schritte.push(`${kanne} L Leitungswasser in die Kanne.`);
+  if (salze.length) schritte.push(`${salze.join(', ')} dazugeben und umrühren.`);
+  if (k.calcium) schritte.push(`<b class="t-ca">${zahl(k.calcium)} ml ${ca}</b> dazugeben und umrühren.`);
+  schritte.push(`EC und pH messen.${ph.loesung.istGabe ? ` Erwartet: EC ca. ${zahl(ph.loesung.ecErwartet)}.` : ''}${mw ? ` Zuletzt gemessen in dieser Woche: EC ${zahl(mw.ec) || '–'}, pH ${zahl(mw.ph) || '–'}.` : ''}`);
+  schritte.push('Liegt der pH über 6,5, mit pH-Minus auf 6,2–6,5 senken, umrühren, nachmessen.');
+  return `<div class="karte"><h2 style="margin-top:0">Mischanleitung</h2>
+    <ol class="schritte">${schritte.map((x) => `<li>${x}</li>`).join('')}</ol>
+    <p class="klein"><button class="link-knopf" data-tab="anleitung">So setzt du die Stammlösungen an</button></p>
+    <p class="klein">${esc(ph.hinweis)} ${esc(P.phHinweis(z.wasser && z.wasser.kh).replace(/^pH erst messen[^.]*\. Liegt er über 6,5, mit pH-Minus auf 6,2–6,5 senken\.\s*/, ''))}</p>
+    ${ph.loesung.istGabe ? `<p class="klein">In der Lösung ca.: N ${ph.loesung.n} · P ${ph.loesung.p} · K ${ph.loesung.k} · Ca ${ph.loesung.ca} · Mg ${ph.loesung.mg} mg/l</p>` : ''}
+  </div>`;
+}
+
+function heuteGegossen() {
+  const grow = aktuellerGrow();
+  const t = P.tagAus(heute());
+  const p = P.plan(grow, z.grundwerte, z.wasser, t);
+  if (!p) return '';
+  return `<h2>Gießen diese Woche</h2>${planTabelle(grow, p, t, true)}`;
+}
+
+// Meilensteine: alle Knöpfe sichtbar, klickbar erst nach dem vorigen Schritt.
 function meldeKarte(grow) {
-  let feld = null, frage = '', text = '';
-  if (!grow.umtopf) {
-    feld = 'umtopf'; frage = 'In den Endtopf umgetopft?';
-    text = 'Ab diesem Tag zählen die Wachstumswochen. Die ersten zwei Wochen gibt es nur Wasser, danach Hakaphos Blau.';
-  } else if (grow.typ !== 'auto' && !grow.umstellung) {
-    feld = 'umstellung'; frage = 'Auf 12/12 umgestellt?';
-    text = 'Trag den Tag ein, an dem du das Licht umgestellt hast. Ab dann rechnet der Plan mit der Übergangsphase (Hakaphos Rot).';
-  } else if (!grow.bluete) {
-    feld = 'bluete'; frage = 'Erste Blütenansätze zu sehen?';
-    text = 'Ab diesem Tag zählt Blütewoche 1, und daraus ergibt sich der Erntetermin.';
-  }
-  if (!feld) return '';
-  return `<form class="karte" data-form="melden" id="meldeform" data-feld="${feld}">
-    <h2 style="margin-top:0">${frage}</h2>
-    <p class="klein">${text}</p>
-    <div class="leiste"><input type="date" name="datum" value="${heute()}" required><button type="submit">Melden</button></div>
-  </form>`;
+  const schritte = [['umtopf', 'In den Endtopf umgetopft', (d) => `Umgetopft am ${P.datumDe(d)}`]];
+  if (grow.typ !== 'auto') schritte.push(['umstellung', 'Licht von 18/6 auf 12/12 umgestellt', (d) => `Licht seit ${P.datumDe(d)} auf 12/12`]);
+  schritte.push(['bluete', 'Erste Blütenansätze gesehen', (d) => `Blütewoche 1 ab ${P.wochentag(d)} ${P.datumDe(d)}`]);
+  let frei = true;
+  const zeilen = schritte.map(([f, knopf, fertig]) => {
+    if (grow[f]) return `<div class="meilenstein erledigt">✓ ${esc(fertig(grow[f]))} <button class="link-knopf klein" data-aktion="melden-weg" data-feld="${f}">rückgängig</button></div>`;
+    const aktiv = frei; frei = false;
+    let info = '';
+    if (aktiv && f === 'bluete') {
+      const ab = bluetestart(grow);
+      info = `<span class="klein">Blütewoche 1 beginnt dann am ${P.wochentag(ab)} ${P.datumDe(ab)}.</span>`;
+    }
+    return `<div class="meilenstein"><button data-aktion="melden" data-feld="${f}" ${aktiv ? '' : 'disabled'}>${knopf}</button>${info}</div>`;
+  }).join('');
+  return `<div class="karte fortschritt">${zeilen}</div>`;
 }
 
 const kurz = (iso) => P.datumDe(iso).slice(0, 6);
+
+function mengenWahl(grow) {
+  const akt = Number(grow.startProzent ?? 100);
+  const opt = [];
+  for (let p = 50; p <= 150; p += 5) opt.push(`<option value="${p}" ${p === akt ? 'selected' : ''}>${p} %${p === 100 ? ' (berechnet)' : ''}</option>`);
+  return `<label class="mengenwahl">Düngermenge <select data-aktion="prozent">${opt.join('')}</select></label>`;
+}
+
+// Blütewoche 1: Montags-Regel, aber nie vor der Lichtumstellung bzw. dem Umtopfen
+function bluetestart(g) {
+  const ab = P.bluetestartAb(heute());
+  const frueh = g.typ !== 'auto' ? (g.umstellung || g.umtopf) : g.umtopf;
+  return frueh && frueh > ab ? frueh : ab;
+}
+
+function frageMeilenstein(f) {
+  const g = aktuellerGrow();
+  const spaeter = f === 'umtopf' ? (g.umstellung || g.bluete) : f === 'umstellung' ? g.bluete : '';
+  return confirm(spaeter ? 'Rückgängig machen? Die späteren Schritte werden dabei auch zurückgesetzt.' : 'Rückgängig machen?');
+}
+
+function anzuchtBlauMl(grow) {
+  return Math.round(2 * (Number(grow.kanne) || 5) * Number(grow.startProzent ?? 100) / 100);
+}
+
+function eintragKurz(e) {
+  const teile = [];
+  if (Number(e.blau)) teile.push(`Blau ${zahl(e.blau)} ml`);
+  if (Number(e.rot)) teile.push(`Rot ${zahl(e.rot)} ml`);
+  if (Number(e.mkp)) teile.push(`MKP ${zahl(e.mkp)} ml`);
+  if (Number(e.calcium)) teile.push(`${caName(e.calciumQuelle)} ${zahl(e.calcium)} ml`);
+  return teile.length ? teile.join(' · ') : 'nur Wasser';
+}
+
+// Zeilen des Plans: Kopf, Wochen und eingeschobene Gießeinträge. nurAktuell: nur die Woche von heute.
+function planTabelle(grow, p, t, nurAktuell = false) {
+  const ca = caName(grow.calcium);
+  const e = p.eckdaten;
+  const v = (x) => (x ? zahl(x) + ' ml' : '–');
+  const gaben = (von, bis) => z.eintraege
+    .filter((x) => { const d = P.tagAus(x.datum); return x.art !== 'ereignis' && d >= von && d <= bis; })
+    .sort((a, b2) => (a.datum || '').localeCompare(b2.datum || '') || (a.gespeichert || 0) - (b2.gespeichert || 0))
+    .map((x) => `<tr class="gabe"><td colspan="6">
+        <span>↳ ${P.datumDe(x.datum).slice(0, 6)} gegossen: ${esc(eintragKurz(x))}${x.prozent && x.prozent !== 100 ? ` (${x.prozent} %)` : ''}</span>
+        <button class="weg" data-aktion="gabe-weg" data-id="${esc(x.id)}" aria-label="Eintrag löschen" title="Eintrag löschen">✕</button>
+      </td></tr>`).join('');
+  const knopf = (von, bis, name) => `${gemessen(name)}<span class="knoepfe"><button class="mini" data-aktion="giessen" data-von="${von}" data-bis="${bis}">Gießen</button><button class="mini zweit-mini" data-aktion="messen" data-woche="${esc(name)}">Messen</button></span>`;
+  const messZeile = (name, istGabe) => {
+    const mw = messwert(grow, name);
+    let html = '';
+    if (z.messOffen === name) {
+      html = `<tr class="messform"><td colspan="6"><form data-form="messen" id="messform" data-woche="${esc(name)}">
+        <span class="klein">Gemessen ${esc(name)}:</span>
+        <input name="ec" inputmode="decimal" placeholder="EC" value="${esc(zahl(mw && mw.ec))}">
+        <input name="ph" inputmode="decimal" placeholder="pH" value="${esc(zahl(mw && mw.ph))}">
+        <button type="submit" class="mini">Speichern</button></form></td></tr>`;
+    }
+    return html;
+  };
+  const gemessen = (name) => {
+    const mw = messwert(grow, name);
+    return mw ? `<span class="gemessen" title="gemessen am ${P.datumDe(mw.datum)} bei ${mw.prozent} %">gemessen: EC ${zahl(mw.ec) || '–'} · pH ${zahl(mw.ph) || '–'}</span>` : '';
+  };
+  let zeilen = '';
+  if (e.u > e.start && (!nurAktuell || t < e.u)) {
+    zeilen += `<tr class="${t < e.u ? 'aktuell' : ''}">
+      <td>Anzucht (Zwischentopf)<br><span class="klein">${kurz(P.isoAus(e.start))} – ${kurz(P.isoAus(e.u - 1))}${e.uGeschaetzt ? ' (offen)' : ''}</span><br>${knopf(e.start, e.u - 1, 'Anzucht')}</td>
+      <td class="zahl c-blau"><label class="haken" title="Beim Gießen in der Anzucht Blau mitgeben"><input type="checkbox" data-aktion="anzucht-blau" ${z.anzuchtBlau ? 'checked' : ''}>${zahl(anzuchtBlauMl(grow))} ml</label></td><td class="zahl c-rot">–</td><td class="zahl c-mkp">–</td><td class="zahl c-ca">–</td><td class="zahl">–</td></tr>`
+      + messZeile('Anzucht') + gaben(e.start, e.u - 1);
+  }
+  zeilen += P.wochen(p).filter((w) => !nurAktuell || (t >= w.von && t <= w.bis)).map((w) => {
+    const aktuell = t >= w.von && t <= w.bis;
+    const tage = w.bis - w.von + 1;
+    return `<tr class="${aktuell ? 'aktuell' : ''}">
+      <td>${esc(w.name)}<br><span class="klein">${kurz(w.vonIso)} – ${kurz(w.bisIso)}${tage < 7 ? ` (${tage} Tag${tage === 1 ? '' : 'e'})` : ''}</span><br>${knopf(w.von, w.bis, w.name)}</td>
+      <td class="zahl c-blau">${v(w.proKanne.blau)}</td><td class="zahl c-rot">${v(w.proKanne.rot)}</td>
+      <td class="zahl c-mkp">${v(w.proKanne.mkp)}</td><td class="zahl c-ca">${v(w.proKanne.calcium)}</td>
+      <td class="zahl">${w.phase.loesung.istGabe ? zahl(w.phase.loesung.ecErwartet) : '–'}</td></tr>` + messZeile(w.name) + gaben(w.von, w.bis);
+  }).join('');
+  if (!nurAktuell) {
+    // Einträge, die in keiner Woche mehr liegen (z. B. nach geänderten Daten), nicht verschwinden lassen
+    const bereiche = [[e.start, e.u - 1], ...P.wochen(p).map((w) => [w.von, w.bis])];
+    const rest = z.eintraege.filter((x) => x.art !== 'ereignis' && !bereiche.some(([a2, b2]) => { const d = P.tagAus(x.datum); return d >= a2 && d <= b2; }));
+    if (rest.length) {
+      zeilen += `<tr><td colspan="6" class="klein"><b>Weitere Einträge</b> (außerhalb der jetzigen Wochen)</td></tr>` + rest.map((x) => `<tr class="gabe"><td colspan="6">
+        <span>↳ ${P.datumDe(x.datum).slice(0, 6)} gegossen: ${esc(eintragKurz(x))}</span>
+        <button class="weg" data-aktion="gabe-weg" data-id="${esc(x.id)}" aria-label="Eintrag löschen">✕</button></td></tr>`).join('');
+    }
+  }
+  return `<div class="tabelle-huelle"><table class="plan">
+      <thead><tr><th>Woche</th><th class="zahl c-blau">Blau</th><th class="zahl c-rot">Rot</th><th class="zahl c-mkp">MKP</th><th class="zahl c-ca">${ca}</th><th class="zahl">EC ca.</th></tr></thead>
+      <tbody>${zeilen}</tbody></table></div>`;
+}
+
+// Messwerte gelten je Typ und Woche, über alle Grows hinweg (gleiche Stammlösungen, gleiches Wasser)
+function messKey(grow, name) { return `${grow.typ === 'auto' ? 'auto' : 'photo'}|${name}`; }
+function messwert(grow, name) { return name ? z.messwerte[messKey(grow, name)] || null : null; }
+function wocheHeute(grow) {
+  const t = P.tagAus(heute());
+  const p = P.plan(grow, z.grundwerte, z.wasser, t);
+  if (!p) return null;
+  if (t < p.eckdaten.u) return 'Anzucht';
+  const w = P.wochen(p).find((x) => t >= x.von && t <= x.bis);
+  return w ? w.name : null;
+}
 
 function tabPlan(grow) {
   const t = P.tagAus(heute());
   const p = P.plan(grow, z.grundwerte, z.wasser, t);
   if (!p) return `<div class="karte">Erst das Startdatum eintragen.</div>`;
   const kanne = zahl(Number(grow.kanne) || 5);
-  const ca = caName(grow.calcium);
   const e = p.eckdaten;
-  const v = (x) => (x ? zahl(x) : '–');
-  const anzucht = e.u > e.start ? `<tr class="${t < e.u ? 'aktuell' : ''}">
-      <td>Anzucht (Zwischentopf)<br><span class="klein">${kurz(P.isoAus(e.start))} – ${kurz(P.isoAus(e.u - 1))}${e.uGeschaetzt ? ' (offen)' : ''}</span></td>
-      <td class="zahl">(${zahl(2 * (Number(grow.kanne) || 5))})</td><td class="zahl">–</td><td class="zahl">–</td><td class="zahl">–</td><td class="zahl">–</td></tr>` : '';
-  const zeilen = anzucht + P.wochen(p).map((w) => {
-    const aktuell = t >= w.von && t <= w.bis;
-    const tage = w.bis - w.von + 1;
-    return `<tr class="${aktuell ? 'aktuell' : ''}">
-      <td>${esc(w.name)}<br><span class="klein">${kurz(w.vonIso)} – ${kurz(w.bisIso)}${tage < 7 ? ` (${tage} Tag${tage === 1 ? '' : 'e'})` : ''}</span></td>
-      <td class="zahl">${v(w.proKanne.blau)}</td><td class="zahl">${v(w.proKanne.rot)}</td>
-      <td class="zahl">${v(w.proKanne.mkp)}</td><td class="zahl">${v(w.proKanne.calcium)}</td>
-      <td class="zahl">${w.ec}</td></tr>`;
-  }).join('');
   return wasserHinweis() + `<div class="karte">
-    <h1>Düngeplan</h1>
-    <p class="klein">Mengen in ml Stammlösung (100 g/L) je Kanne mit ${kanne} L. Die aktuelle Woche ist markiert. In Klammern: nur bei Bedarf.</p>
-    <div class="tabelle-huelle"><table>
-      <thead><tr><th>Abschnitt</th><th class="zahl">Blau</th><th class="zahl">Rot</th><th class="zahl">MKP</th><th class="zahl">${ca}</th><th class="zahl">EC-Ziel</th></tr></thead>
-      <tbody>${zeilen}</tbody></table></div>
-    ${e.uGeschaetzt || e.sGeschaetzt || e.bGeschaetzt ? `<p class="klein">Vorschau mit angenommenen Tagen: ${[e.uGeschaetzt ? 'Umtopfen frühestens morgen' : '', e.sGeschaetzt ? '12/12 vier Wochen nach dem Umtopfen' : '', e.bGeschaetzt ? (e.typ === 'photo' ? 'Blütenansätze 10 Tage nach 12/12' : 'Blütenansätze 2 Wochen nach dem Umtopfen') : ''].filter(Boolean).join(', ')}. Sobald du die echten Tage im Reiter Heute meldest, rückt der Plan an die richtige Stelle.</p>` : ''}
+    <div class="status-kopf"><h1>Düngeplan</h1>${mengenWahl(grow)}</div>
+    <p class="klein">Mengen in ml Stammlösung (100 g/L) je Kanne mit ${kanne} L, berechnet aus den Nährstoffzielen. „Gießen“ trägt die Gabe ins Protokoll ein: in der aktuellen Woche mit heutigem Datum, sonst mit dem ersten Tag der Woche. In der Anzucht gibt es Blau nur bei Bedarf: Haken setzen, dann wird beim Gießen Blau mit eingetragen.</p>
+    ${planTabelle(grow, p, t)}
+    ${e.uGeschaetzt || e.sGeschaetzt || e.bGeschaetzt ? `<p class="klein">Vorschau mit angenommenen Tagen: ${[e.uGeschaetzt ? 'Umtopfen frühestens morgen' : '', e.sGeschaetzt ? '12/12 vier Wochen nach dem Umtopfen' : '', e.bGeschaetzt ? (e.typ === 'photo' ? 'Blütenansätze 10 Tage nach 12/12' : 'Blütenansätze 2 Wochen nach dem Umtopfen') : ''].filter(Boolean).join(', ')}. Sobald du die echten Tage unter Heute meldest, rückt der Plan an die richtige Stelle.</p>` : ''}
   </div>`;
 }
 
+// Ereignis (Meilenstein, Mengenänderung) ins Protokoll schreiben
+function ereignis(grow, text) {
+  z.store.saveEintrag(grow.id, { art: 'ereignis', datum: heute(), text, gespeichert: Date.now() });
+}
+
+// Gabe ins Protokoll schreiben (Mengen so, wie der Plan sie für das Datum vorsieht)
+function giessen(grow, datum) {
+  const v = vorschlag(grow, datum);
+  if (v.phase === 'Anzucht' && z.anzuchtBlau) v.blau = anzuchtBlauMl(grow);
+  z.store.saveEintrag(grow.id, {
+    datum, phase: v.phase,
+    blau: v.blau, rot: v.rot, mkp: v.mkp, calcium: v.calcium,
+    calciumQuelle: grow.calcium === 'calmag' ? 'calmag' : 'calcinit',
+    prozent: Number(grow.startProzent ?? 100),
+    nurWasser: !(v.blau || v.rot || v.mkp || v.calcium),
+    gespeichert: Date.now(),
+  });
+}
+
+// Mengen für ein Datum, so wie der Plan sie heute anzeigt (gleiche angenommene Tage)
 function vorschlag(grow, datum) {
-  const s = P.status(grow, z.grundwerte, datum, z.wasser);
-  if (s.zustand !== 'laeuft') return { blau: 0, rot: 0, mkp: 0, calcium: 0, phase: s.zustand === 'ernte' ? 'nach Ernte' : 'Anzucht' };
-  return { ...s.phase.proKanne, phase: s.phase.name };
+  const t = P.tagAus(heute());
+  const p = P.plan(grow, z.grundwerte, z.wasser, t);
+  const d = P.tagAus(datum);
+  const leer = (phase) => ({ blau: 0, rot: 0, mkp: 0, calcium: 0, phase });
+  if (!p || d === null) return leer('');
+  if (d < p.eckdaten.u) return leer('Anzucht');
+  const w = P.wochen(p).find((x) => d >= x.von && d <= x.bis);
+  if (!w) return leer('nach Ernte');
+  return { ...w.proKanne, phase: w.name };
 }
 
 function tabProtokoll(grow) {
   const b = z.bearbeite;
-  const datum = b ? b.datum : heute();
-  const v = b || { ...vorschlag(grow, datum), liter: '' };
   const ca = caName(grow.calcium);
-  const f = (id, name, wert, extra = '') => `<div><label for="${id}">${name}</label><input id="${id}" name="${id}" inputmode="decimal" value="${esc(zahl(wert))}" ${extra}></div>`;
-  const liste = z.eintraege.map((e) => {
-    const teile = [];
-    if (e.nurWasser) teile.push('nur Wasser');
-    else {
-      if (Number(e.blau)) teile.push(`Blau ${zahl(e.blau)}`);
-      if (Number(e.rot)) teile.push(`Rot ${zahl(e.rot)}`);
-      if (Number(e.mkp)) teile.push(`MKP ${zahl(e.mkp)}`);
-      if (Number(e.calcium)) teile.push(`${caName(e.calciumQuelle)} ${zahl(e.calcium)}`);
-      if (teile.length) teile[teile.length - 1] += ' ml';
+  const f = (id, name, wert) => `<div><label for="${id}">${name}</label><input id="${id}" name="${id}" inputmode="decimal" value="${esc(zahl(wert))}"></div>`;
+  let formular = '';
+  if (b) {
+    formular = `<form class="karte" data-form="eintrag" id="eintragform">
+    <h1>Eintrag ändern</h1>
+    <div class="raster">
+      <div><label for="datum">Datum</label><input id="datum" name="datum" type="date" value="${esc(b.datum)}" required></div>
+      <div><label>Woche</label><div style="padding:10px 0">${esc(b.phase || '')}</div></div>
+    </div>
+    <div class="raster">
+      ${f('blau', 'Blau (ml)', b.blau)}${f('rot', 'Rot (ml)', b.rot)}${f('mkp', 'MKP (ml)', b.mkp)}${f('calcium', caName(b.calciumQuelle || grow.calcium) + ' (ml)', b.calcium)}
+    </div>
+    <div class="raster">
+      ${f('liter', 'Gegossen (L)', b.liter)}${f('ecLoesung', 'EC Gießlösung', b.ecLoesung)}${f('phLoesung', 'pH Gießlösung', b.phLoesung)}
+    </div>
+    <label for="notiz">Notiz</label><textarea id="notiz" name="notiz">${esc(b.notiz || '')}</textarea>
+    <div class="knopfreihe">
+      <button type="submit">Speichern</button>
+      <button type="button" class="zweit" data-aktion="abbrechen">Abbrechen</button>
+      <button type="button" class="gefahr" data-aktion="eintrag-loeschen">Löschen</button>
+    </div>
+  </form>`;
+  }
+  const sortiert = [...z.eintraege].sort((a, b2) => (b2.datum || '').localeCompare(a.datum || '') || (b2.gespeichert || 0) - (a.gespeichert || 0));
+  const liste = sortiert.map((e) => {
+    if (e.art === 'ereignis') {
+      return `<div class="eintrag ereignis">
+        <div><span class="datum">${P.datumDe(e.datum)}</span> <span class="klein">${esc(e.text)}</span></div>
+        <div><button class="weg" data-aktion="gabe-weg" data-id="${esc(e.id)}" aria-label="Eintrag löschen">✕</button></div>
+      </div>`;
     }
     const mess = [];
     if (e.liter) mess.push(`${zahl(e.liter)} L gegossen`);
     if (e.ecLoesung) mess.push(`EC ${zahl(e.ecLoesung)}`);
     if (e.phLoesung) mess.push(`pH ${zahl(e.phLoesung)}`);
-    if (e.ecUntersetzer) mess.push(`EC Untersetzer ${zahl(e.ecUntersetzer)}`);
     return `<div class="eintrag">
-      <div><span class="datum">${P.datumDe(e.datum)}</span> <span class="klein">${esc(e.phase || '')}</span></div>
+      <div><span class="datum">${P.datumDe(e.datum)}</span> <span class="klein">${esc(e.phase || '')}${e.prozent && e.prozent !== 100 ? ` · ${e.prozent} %` : ''}</span></div>
       <div><button class="link-knopf klein" data-aktion="bearbeiten" data-id="${esc(e.id)}">Ändern</button></div>
-      <div class="details">${esc(teile.join(', '))}${mess.length ? '<br>' + esc(mess.join(' · ')) : ''}${e.notiz ? '<br>' + esc(e.notiz) : ''}</div>
-      ${P.salzWarnung(e.ecLoesung, e.ecUntersetzer) ? '<div class="warnung">EC im Untersetzer hoch: nächste Gabe nur Wasser.</div>' : ''}
+      <div class="details">${esc(eintragKurz(e))}${mess.length ? '<br>' + esc(mess.join(' · ')) : ''}${e.notiz ? '<br>' + esc(e.notiz) : ''}</div>
     </div>`;
   }).join('');
-
-  return `<form class="karte" data-form="eintrag" id="eintragform">
-    <h1>${b ? 'Eintrag ändern' : 'Gabe eintragen'}</h1>
-    <div class="raster">
-      <div><label for="datum">Datum</label><input id="datum" name="datum" type="date" value="${esc(datum)}" required></div>
-      <div><label>Phase</label><div id="phasename" style="padding:10px 0">${esc(v.phase || '')}</div></div>
-    </div>
-    <label class="check"><input type="checkbox" name="nurWasser" id="nurWasser" ${b && b.nurWasser ? 'checked' : ''}>Nur Wasser (ohne Dünger)</label>
-    <div class="raster">
-      ${f('blau', 'Blau (ml)', v.blau)}${f('rot', 'Rot (ml)', v.rot)}${f('mkp', 'MKP (ml)', v.mkp)}${f('calcium', ca + ' (ml)', v.calcium)}
-    </div>
-    <p class="klein">Mengen sind für eine Kanne mit ${zahl(Number(grow.kanne) || 5)} L vorausgefüllt und lassen sich ändern.</p>
-    <div class="raster">
-      ${f('liter', 'Gegossen (L)', v.liter)}${f('ecLoesung', 'EC Gießlösung', v.ecLoesung)}${f('phLoesung', 'pH Gießlösung', v.phLoesung)}${f('ecUntersetzer', 'EC Untersetzer', v.ecUntersetzer)}
-    </div>
-    <label for="notiz">Notiz</label><textarea id="notiz" name="notiz">${esc(v.notiz || '')}</textarea>
-    <div class="knopfreihe">
-      <button type="submit">Speichern</button>
-      ${b ? `<button type="button" class="zweit" data-aktion="abbrechen">Abbrechen</button><button type="button" class="gefahr" data-aktion="eintrag-loeschen">Löschen</button>` : ''}
-    </div>
-  </form>
-  <div class="karte"><h2 style="margin-top:0">Verlauf</h2>${liste || '<p class="klein">Noch keine Einträge.</p>'}</div>`;
+  return formular + `<div class="karte"><h1>Protokoll</h1>
+    <p class="klein">Hier steht alles, was du gemacht hast: Gießen aus dem Plan oder unter Heute, gemeldete Schritte und geänderte Düngermengen. Bei Gaben kannst du mit „Ändern“ Liter, EC, pH und eine Notiz ergänzen.</p>
+    ${liste || '<p class="klein">Noch nichts gegossen.</p>'}</div>`;
 }
 
 function growFormular(g, neu) {
@@ -375,6 +576,7 @@ function growFormular(g, neu) {
         <option value="calmag" ${g.calcium === 'calmag' ? 'selected' : ''}>Canna CalMag</option></select></div>
       <div><label for="kanne">Kannengröße (L)</label><input id="kanne" name="kanne" inputmode="decimal" value="${esc(zahl(g.kanne || 5))}"></div>
     </div>
+
     ${neu ? '' : `<label class="check"><input type="checkbox" name="abgeschlossen" ${g.abgeschlossen ? 'checked' : ''}>Abgeschlossen (geerntet)</label>`}
     <div class="knopfreihe">
       <button type="submit">${neu ? 'Grow anlegen' : 'Speichern'}</button>
@@ -388,9 +590,11 @@ function tabWasser() {
   const w = z.wasser || {};
   const ww = P.wasserWirksam(z.wasser);
   const f = (id, name, wert, typ = 'text') => `<div><label for="${id}">${name}</label><input id="${id}" name="${id}" ${typ === 'text' ? 'inputmode="decimal"' : `type="${typ}"`} value="${esc(typ === 'text' ? zahl(wert) : (wert || ''))}"></div>`;
-  const vorschau = Object.entries(P.STANDARD_GRUNDWERTE.photo).filter(([, v]) => v.caZiel).map(([k]) => {
-    const ziel = ((z.grundwerte && z.grundwerte.photo && z.grundwerte.photo[k]) || P.STANDARD_GRUNDWERTE.photo[k]).caZiel;
-    return `<tr><td>${P.PHASEN_NAMEN.photo[k]}</td><td class="zahl">${ziel} mg/l</td><td class="zahl">${P.calcinitAusZiel(ziel, ww.ca)} ml/L</td></tr>`;
+  const zieleNutzer = (z.grundwerte && z.grundwerte.ziele && z.grundwerte.ziele.photo) || {};
+  const vorschau = Object.entries(P.STANDARD_ZIELE.photo).filter(([, v]) => v.ca).map(([k, v]) => {
+    const ca = (zieleNutzer[k] && zieleNutzer[k].ca) ?? v.ca;
+    const ml = P.berechneProLiter({ ca }, z.wasser).calcinit;
+    return `<tr><td>${P.PHASEN_NAMEN.photo[k]}</td><td class="zahl">${ca} mg/l</td><td class="zahl">${zahl(Math.round(ml * 10) / 10)} ml/L</td></tr>`;
   }).join('');
   return `<form class="karte" data-form="wasser" id="wasserform">
     <h1>Mein Leitungswasser</h1>
@@ -401,37 +605,194 @@ function tabWasser() {
       ${f('ph', 'pH-Wert', w.ph)}${f('stand', 'Stand der Analyse', w.stand, 'date')}
     </div>
     <label for="quelle">Wasserversorger / Gebiet</label><input id="quelle" name="quelle" value="${esc(w.quelle || '')}">
-    <label for="link">Link zur Analyse (PDF)</label><input id="link" name="link" type="url" value="${esc(w.link || '')}" placeholder="https://…">
-    ${w.link ? `<p class="klein"><a href="${esc(w.link)}" target="_blank" rel="noopener">Analyse öffnen</a></p>` : ''}
-    <p class="klein">Keine Karbonathärte angegeben? Säurekapazität bis pH 4,3 (mmol/l) × 2,8 = °dH.</p>
+    <p class="klein">Keine Karbonathärte angegeben? Säurekapazität bis pH 4,3 (mmol/l) × 2,8 = °dH. Oder Hydrogencarbonat (mg/l) ÷ 21,8 = °dH.</p>
     <div class="knopfreihe"><button type="submit">Speichern</button></div>
   </form>
   <div class="karte"><h2 style="margin-top:0">Was das für die Düngung heißt</h2>
-    <p>Calcinit wird so dosiert, dass Wasser plus Calcinit das Calcium-Ziel der Phase erreicht. Mit ${ww.eigen ? 'deinen Werten' : 'der Annahme'} (${zahl(ww.ca)} mg/l Calcium):</p>
+    <p>Calcinit wird so dosiert, dass Wasser plus Calcinit das Calcium-Ziel der Phase erreicht. Mit ${ww.eigen ? 'deinen Werten' : 'der Annahme'} (${zahl(ww.ca)} mg/l Calcium), bei voller Menge:</p>
     <div class="tabelle-huelle"><table><thead><tr><th>Phase (Photoperiode)</th><th class="zahl">Ca-Ziel</th><th class="zahl">Calcinit</th></tr></thead><tbody>${vorschau}</tbody></table></div>
-    <p class="klein">${esc(P.phHinweis(ww.kh))} CalMag statt Calcinit: etwa ein Drittel der ml-Menge. Die Ziele lassen sich unter Grundwerte ändern.</p>
+    <p class="klein">${esc(P.phHinweis(ww.kh))}</p>
+  </div>`;
+}
+
+// ---------- Licht ----------
+const lampen = () => (z.licht && z.licht.lampen) || [];
+const lampeVon = (grow) => lampen().find((l) => l.id === grow.lampe) || null;
+const lichtKey = (grow, name) => `${grow.lampe}|${grow.typ === 'auto' ? 'auto' : 'photo'}|${name}`;
+function lichtWochen(grow) {
+  const t = P.tagAus(heute());
+  const p = P.plan(grow, z.grundwerte, z.wasser, t);
+  if (!p) return [];
+  const e = p.eckdaten;
+  const wachsStd = 18;
+  const zeilen = [];
+  if (e.u > e.start) zeilen.push({ name: 'Anzucht', von: e.start, bis: e.u - 1, std: wachsStd });
+  for (const w of P.wochen(p)) {
+    const std = e.typ === 'photo' && w.von >= e.s ? 12 : wachsStd;
+    zeilen.push({ name: w.name, von: w.von, bis: w.bis, std });
+  }
+  return zeilen;
+}
+function lichtInfo(grow, w) {
+  const lampe = lampeVon(grow);
+  const prozent = lampe ? (z.licht.plaene || {})[lichtKey(grow, w.name)] : null;
+  const ppfd = prozent ? P.ppfdBei(lampe, prozent) : null;
+  return { prozent, ppfd, dli: ppfd ? P.dliAusPpfd(ppfd, w.std) : null };
+}
+const rund = (x) => (x === null || x === undefined ? '–' : zahl(Math.round(x)));
+const rund1 = (x) => (x === null || x === undefined ? '–' : zahl(Math.round(x * 10) / 10));
+
+function tabLicht(grow) {
+  const ls = lampen();
+  const lampe = lampeVon(grow);
+  const t = P.tagAus(heute());
+  let plan = '';
+  if (lampe) {
+    const zeilen = lichtWochen(grow).map((w) => {
+      const i = lichtInfo(grow, w);
+      const aktuell = t >= w.von && t <= w.bis;
+      return `<tr class="${aktuell ? 'aktuell' : ''}"><td>${esc(w.name)}<br><span class="klein">${kurz(P.isoAus(w.von))} – ${kurz(P.isoAus(w.bis))} · ${w.std} h</span></td>
+        <td><input name="p|${esc(w.name)}" inputmode="numeric" value="${esc(i.prozent ?? '')}" placeholder="%" class="eng"></td>
+        <td class="zahl">${rund(i.ppfd)}</td><td class="zahl"><b>${rund1(i.dli)}</b></td></tr>`;
+    }).join('');
+    plan = `<form data-form="lichtplan" id="lichtplanform">
+      <div class="tabelle-huelle"><table class="plan licht">
+        <thead><tr><th>Woche</th><th>Dimmung %</th><th class="zahl">PPFD</th><th class="zahl">DLI</th></tr></thead>
+        <tbody>${zeilen}</tbody></table></div>
+      <div class="knopfreihe"><button type="submit">Lichtplan speichern</button></div>
+      <p class="klein">Der Lichtplan wird für diese Lampe gespeichert und bei späteren Grows mit derselben Lampe wieder vorgeschlagen. PPFD und DLI werden aus deinen Messpunkten der Lampe berechnet (zwischen zwei Punkten linear).</p>
+    </form>`;
+  }
+  return `<div class="karte"><h1>Licht für diesen Grow</h1>
+      ${ls.length ? `<label for="lampenwahl">Lampe <button type="button" class="link-knopf klein" data-tab="lampen">Lampen verwalten</button></label><select id="lampenwahl" data-aktion="lampe-waehlen">
+        <option value="">– Lampe wählen –</option>
+        ${ls.map((l) => `<option value="${esc(l.id)}" ${l.id === grow.lampe ? 'selected' : ''}>${esc(l.name || 'Ohne Namen')}</option>`).join('')}</select>` : '<p>Du hast noch keine Lampe angelegt. <button class="link-knopf" data-tab="lampen">Lampe anlegen</button></p>'}
+      ${grow.typ !== 'auto' ? '' : ''}
+      <p class="klein">Gerechnet wird im Wachstum mit 18 Stunden Licht, ab der Umstellung auf 12/12 mit 12 Stunden${grow.typ === 'auto' ? ' (Autoflower: durchgehend 18 Stunden)' : ''}.</p>
+      ${plan}
+    </div>`;
+}
+
+function lampenZeile(x, i) {
+  return `<tr>
+      <td><input name="p${i}" inputmode="numeric" value="${esc(x.p ?? '')}" placeholder="%" class="eng"></td>
+      <td><input name="ppfd${i}" inputmode="decimal" value="${esc(x.ppfd ? Math.round(x.ppfd) : '')}" placeholder="PPFD" class="eng"></td>
+      <td><input name="dli${i}" inputmode="decimal" value="${esc(x.ppfd ? zahl(Math.round(P.dliAusPpfd(x.ppfd, 18) * 10) / 10) : '')}" placeholder="DLI" class="eng"></td>
+      <td><input name="dlib${i}" inputmode="decimal" value="${esc(x.ppfd ? zahl(Math.round(P.dliAusPpfd(x.ppfd, 12) * 10) / 10) : '')}" placeholder="DLI" class="eng"></td></tr>`;
+}
+
+function tabLampen() {
+  const ls = lampen();
+  const lampenHtml = ls.map((l) => {
+    const pkt = [...(l.punkte || [])].sort((a, b) => a.p - b.p);
+    while (pkt.length < (l.punkte || []).length + 2) pkt.push({});
+    const zeilen = pkt.map((x, i) => lampenZeile(x, i)).join('');
+    return `<form class="karte" data-form="lampe" id="lampe-${esc(l.id)}" data-id="${esc(l.id)}">
+      <label>Name der Lampe</label><input name="name" value="${esc(l.name || '')}" required>
+      <div class="tabelle-huelle"><table class="plan licht">
+        <thead><tr><th>Dimmung %</th><th>PPFD</th><th>DLI Wachstum<br><span class="klein">18 h</span></th><th>DLI Blüte<br><span class="klein">12 h</span></th></tr></thead>
+        <tbody>${zeilen}</tbody></table></div>
+      <button type="button" class="zweit mini-breit" data-aktion="lampe-zeile">+ Zeile</button>
+      <p class="klein">Pro Zeile einen Wert eintragen: PPFD (µmol/m²/s, Mittelwert über die Fläche), den DLI im Wachstum (18 h Licht) oder den DLI in der Blüte (12 h Licht). Die anderen beiden werden berechnet. Weitere Dimmstufen mit „+ Zeile“.</p>
+      <div class="knopfreihe"><button type="submit">Lampe speichern</button><button type="button" class="gefahr" data-aktion="lampe-weg" data-id="${esc(l.id)}">Lampe löschen</button></div>
+    </form>`;
+  }).join('');
+  return `<p class="klein">Deine Lampen gelten für alle Grows. Pro Grow wählst du sie im Reiter Licht aus.</p>
+    ${lampenHtml || '<div class="karte"><p>Noch keine Lampe angelegt.</p></div>'}
+    <div class="knopfreihe"><button class="zweit" data-aktion="lampe-neu">+ Neue Lampe</button></div>`;
+}
+
+function tabFeedback() {
+  const arten = ['Fehler', 'Wunsch', 'Frage', 'Sonstiges'];
+  let liste = '';
+  if (istAdmin()) {
+    const offen = z.feedback.filter((f) => !f.erledigt).length;
+    liste = `<div class="karte"><h2 style="margin-top:0">Eingegangenes Feedback (${offen} offen)</h2>
+      ${z.feedback.length ? z.feedback.map((f) => `<div class="eintrag ${f.erledigt ? 'erledigt-fb' : ''}">
+        <div><span class="datum">${new Date(f.zeit).toLocaleDateString('de-DE')}</span> <span class="klein">${esc(f.art)} · ${esc(f.email || '')}${f.seite ? ' · ' + esc(f.seite) : ''}</span></div>
+        <div><button class="link-knopf klein" data-aktion="fb-erledigt" data-id="${esc(f.id)}">${f.erledigt ? 'wieder offen' : 'erledigt'}</button>
+          <button class="weg" data-aktion="fb-weg" data-id="${esc(f.id)}" aria-label="Löschen">✕</button></div>
+        <div class="details" style="color:var(--text)">${esc(f.text).replace(/\n/g, '<br>')}</div>
+      </div>`).join('') : '<p class="klein">Noch kein Feedback.</p>'}
+    </div>`;
+  }
+  return `<form class="karte" data-form="feedback" id="feedbackform">
+      <h1>Feedback</h1>
+      ${z.feedbackDanke ? '<div class="hinweis">Danke, dein Feedback ist angekommen.</div>' : ''}
+      <label for="fbart">Worum geht es?</label>
+      <select id="fbart" name="art">${arten.map((a) => `<option>${a}</option>`).join('')}</select>
+      <label for="fbtext">Deine Nachricht</label>
+      <textarea id="fbtext" name="text" required placeholder="Was ist dir aufgefallen, was wünschst du dir?" style="min-height:120px"></textarea>
+      <div class="knopfreihe"><button type="submit">Senden</button></div>
+      <p class="klein">Das Feedback wird in der App gespeichert, es geht keine E-Mail raus.${istAdmin() ? '' : ' Nur der Betreiber der App kann es lesen.'}</p>
+    </form>${liste}`;
+}
+
+function tabAnleitung() {
+  return `<div class="karte"><h1>Stammlösungen ansetzen</h1>
+    <p>Jedes Salz bekommt einen eigenen Kanister mit <b>100 g Salz auf 1 Liter</b> Lösung. Dann ist <b>1 ml = 0,1 g Salz</b>, und alle Mengen in der App sind ganze ml.</p>
+    <h2>Du brauchst</h2>
+    <ul>
+      <li>Küchenwaage, am besten auf 1 g genau</li>
+      <li>Messbecher mit 1-Liter-Marke, Trichter</li>
+      <li>einen Kanister je Salz, beschriftet (Blau, Rot, MKP, Calcinit), am besten undurchsichtig</li>
+      <li>Pipette oder Spritzen (10 bzw. 20 ml), je Salz eine eigene</li>
+      <li>Handschuhe und Schutzbrille</li>
+    </ul>
+    <h2>So geht's (je Liter)</h2>
+    <ol class="schritte">
+      <li><b>100 g</b> Salz abwiegen.</li>
+      <li>In den Messbecher geben und mit etwa <b>700 ml warmem Wasser</b> (30–40 °C) verrühren, bis alles gelöst und klar ist.</li>
+      <li>Mit Wasser <b>bis zur 1-Liter-Marke auffüllen</b>. Nicht einen Liter Wasser zusätzlich dazugeben, sonst stimmt die Stärke nicht.</li>
+      <li>Abkühlen lassen und in den beschrifteten Kanister füllen. Für 5 Liter das Ganze fünfmal wiederholen.</li>
+      <li>Kanister mit Salz, „100 g/L“ und Datum beschriften.</li>
+    </ol>
+    <h2>Wichtig</h2>
+    <ul>
+      <li><b class="t-ca">Calcinit immer allein</b> ansetzen und aufbewahren. Laut Etikett verträgt es sich im Konzentrat nur mit Düngern ohne Phosphat und Sulfat. Mit Hakaphos oder MKP zusammen fällt ein weißer Niederschlag aus, und beides ist für die Pflanze verloren.</li>
+      <li>In der Gießkanne nacheinander zugeben: erst Hakaphos und MKP, umrühren, dann Calcinit oder CalMag, umrühren. Verdünnt vertragen sie sich.</li>
+      <li>CalMag ist schon flüssig und wird direkt abgemessen, dafür brauchst du keine Stammlösung.</li>
+      <li>Vor jedem Abmessen den Kanister kurz schütteln.</li>
+      <li>Kühl, dunkel und verschlossen lagern. Bilden sich bei Kälte Kristalle, leicht anwärmen und schütteln. Wird eine Lösung trüb, flockig oder grünlich, neu ansetzen.</li>
+      <li>pH-Minus kommt immer zuletzt in die Kanne, erst nach dem Messen und tropfenweise.</li>
+    </ul>
+    <h2>Sicherheit</h2>
+    <p class="klein">Calcinit kann laut Etikett schwere Augenschäden verursachen und ist beim Verschlucken gesundheitsschädlich. Beim Abwiegen und Ansetzen Schutzbrille und Handschuhe tragen, Kanister außer Reichweite von Kindern und Haustieren aufbewahren, dabei nicht essen und trinken.</p>
   </div>`;
 }
 
 function tabGrundwerte() {
+  const nutzer = (z.grundwerte && z.grundwerte.ziele) || {};
+  const namen = { n: 'Stickstoff N', p: 'Phosphor P', k: 'Kalium K', ca: 'Calcium Ca' };
   const tabelle = (typ, titel) => {
-    const gw = { ...P.STANDARD_GRUNDWERTE[typ], ...((z.grundwerte && z.grundwerte[typ]) || {}) };
-    const zeilen = Object.keys(P.STANDARD_GRUNDWERTE[typ]).map((k) => {
-      const w = { ...P.STANDARD_GRUNDWERTE[typ][k], ...(gw[k] || {}) };
-      const inp = (feld) => `<td><input name="${typ}.${k}.${feld}" inputmode="decimal" value="${esc(zahl(w[feld]))}"></td>`;
-      return `<tr><td>${P.PHASEN_NAMEN[typ][k]}</td>${inp('blau')}${inp('rot')}${inp('mkp')}${inp('caZiel')}</tr>`;
+    const zeilen = Object.keys(P.STANDARD_ZIELE[typ]).map((k) => {
+      const std = P.STANDARD_ZIELE[typ][k];
+      const eig = (nutzer[typ] && nutzer[typ][k]) || {};
+      const felder = P.zielFelder(typ, k);
+      const zelle = (f) => felder.includes(f)
+        ? `<td><input name="${typ}.${k}.${f}" inputmode="decimal" value="${esc(zahl(eig[f] ?? std[f]))}"></td>`
+        : '<td class="zahl klein">–</td>';
+      return `<tr><td>${P.PHASEN_NAMEN[typ][k]}</td>${zelle('n')}${zelle('k')}${zelle('p')}${zelle('ca')}</tr>`;
     }).join('');
     return `<h2>${titel}</h2><div class="tabelle-huelle"><table>
-      <thead><tr><th>Phase</th><th>Blau ml/L</th><th>Rot ml/L</th><th>MKP ml/L</th><th>Ca-Ziel mg/l</th></tr></thead>
+      <thead><tr><th>Phase</th><th>N mg/l</th><th>K mg/l</th><th>P mg/l</th><th>Ca mg/l</th></tr></thead>
       <tbody>${zeilen}</tbody></table></div>`;
   };
+  const d = P.DUENGER;
   return `<form class="karte" data-form="grundwerte" id="grundwerteform">
-    <h1>Grundwerte</h1>
-    <p class="klein">Hakaphos und MKP in ml Stammlösung (100 g/L) pro Liter Gießwasser. Das Ca-Ziel ist das Calcium in der fertigen Lösung; Calcinit wird daraus und aus deinen Wasserwerten berechnet. Gilt für alle deine Grows.</p>
+    <h1>Nährstoffziele</h1>
+    <p class="klein">So viel soll in der fertigen Gießlösung stehen (mg pro Liter). Die App rechnet daraus die ml Stammlösung: im Wachstum Hakaphos Blau aus dem Stickstoff, in der Blüte Hakaphos Rot aus dem Kalium, MKP aus dem Phosphor, Calcinit bzw. CalMag aus dem Calcium abzüglich deines Leitungswassers. Gilt für alle deine Grows.</p>
     ${tabelle('photo', 'Photoperiode')}
     ${tabelle('auto', 'Autoflower')}
     <div class="knopfreihe"><button type="submit">Speichern</button><button type="button" class="zweit" data-aktion="standard">Standard wiederherstellen</button></div>
-  </form>`;
+  </form>
+  <div class="karte"><h2 style="margin-top:0">Gerechnet wird mit</h2>
+    <ul class="klein">
+      <li>${d.blau.name}</li><li>${d.rot.name}</li><li>${d.mkp.name}</li><li>${d.calcinit.name}</li>
+      <li>Canna CalMag: ca. ${P.CALMAG_CA_JE_ML} mg Calcium je ml (der Hersteller nennt keinen genauen Wert)</li>
+      <li>Stammlösungen mit 100 g Salz auf 1 L, also 1 ml = 0,1 g</li>
+    </ul>
+  </div>`;
 }
 
 // ---------- Eingaben ----------
@@ -468,6 +829,7 @@ appEl.addEventListener('submit', async (ev) => {
       umstellung: typ === 'photo' ? (fd.get('umstellung') ?? alt.umstellung ?? '') : '',
       bluete: fd.get('bluete') ?? alt.bluete ?? '',
       calcium: fd.get('calcium'),
+      startProzent: Number(alt.startProzent ?? 100),
       kanne: zahlAus(fd.get('kanne')) || 5,
       abgeschlossen: neu ? false : fd.get('abgeschlossen') === 'on',
     };
@@ -479,6 +841,59 @@ appEl.addEventListener('submit', async (ev) => {
     return;
   }
 
+  if (form.id === 'feedbackform') {
+    const text = (fd.get('text') || '').trim();
+    if (!text) return;
+    z.store.sendeFeedback({ art: fd.get('art'), text, zeit: Date.now(), email: (z.user && z.user.email) || '', seite: z.vorFeedback || '' });
+    z.feedbackDanke = true;
+    render(true); return;
+  }
+  if (form.dataset.form === 'lampe') {
+    const id = form.dataset.id;
+    const punkte = [];
+    const alt = (lampen().find((x) => x.id === id) || {}).punkte || [];
+    const gleich = (a1, b1) => a1 !== null && b1 !== null && Math.abs(a1 - b1) < 0.05;
+    for (let i = 0; form.elements['p' + i]; i++) {
+      const p = zahlAus(form.elements['p' + i].value);
+      const ppfd = zahlAus(form.elements['ppfd' + i].value);
+      const d18 = zahlAus(form.elements['dli' + i].value);
+      const d12 = zahlAus(form.elements['dlib' + i].value);
+      const vorher = alt.find((x) => x.p === p);
+      const v = vorher ? { ppfd: Math.round(vorher.ppfd), d18: Math.round(P.dliAusPpfd(vorher.ppfd, 18) * 10) / 10, d12: Math.round(P.dliAusPpfd(vorher.ppfd, 12) * 10) / 10 } : {};
+      // geändertes Feld gewinnt; bei neuen Zeilen das erste ausgefüllte
+      let neu = null;
+      if (ppfd !== null && !gleich(ppfd, v.ppfd ?? null)) neu = ppfd;
+      else if (d18 !== null && !gleich(d18, v.d18 ?? null)) neu = P.ppfdAusDli(d18, 18);
+      else if (d12 !== null && !gleich(d12, v.d12 ?? null)) neu = P.ppfdAusDli(d12, 12);
+      else if (vorher) neu = vorher.ppfd;
+      if (p && neu) punkte.push({ p, ppfd: neu });
+    }
+    const name = (form.elements.name.value || '').trim() || 'Lampe';
+    z.store.saveLicht({ ...z.licht, lampen: lampen().map((x) => (x.id === id ? { ...x, name, punkte } : x)) });
+    render(true); return;
+  }
+  if (form.id === 'lichtplanform') {
+    const grow = aktuellerGrow();
+    const plaene = { ...((z.licht && z.licht.plaene) || {}) };
+    for (const [n, v] of fd.entries()) {
+      const name = n.slice(2);
+      const pz = zahlAus(v);
+      if (pz === null) delete plaene[lichtKey(grow, name)]; else plaene[lichtKey(grow, name)] = pz;
+    }
+    z.store.saveLicht({ ...z.licht, plaene });
+    render(true); return;
+  }
+  if (form.id === 'messform') {
+    const grow = aktuellerGrow();
+    const name = form.dataset.woche;
+    const ec = zahlAus(fd.get('ec')), ph = zahlAus(fd.get('ph'));
+    const neu = { ...z.messwerte };
+    if (ec === null && ph === null) delete neu[messKey(grow, name)];
+    else neu[messKey(grow, name)] = { ec, ph, datum: heute(), prozent: Number(grow.startProzent ?? 100), wasserEc: P.wasserWirksam(z.wasser).ec };
+    z.store.saveMesswerte(neu);
+    z.messOffen = null;
+    render(true); return;
+  }
   if (form.id === 'meldeform') {
     const grow = aktuellerGrow();
     const datum = fd.get('datum');
@@ -505,7 +920,6 @@ appEl.addEventListener('submit', async (ev) => {
       liter: zahlAus(fd.get('liter')),
       ecLoesung: zahlAus(fd.get('ecLoesung')),
       phLoesung: zahlAus(fd.get('phLoesung')),
-      ecUntersetzer: zahlAus(fd.get('ecUntersetzer')),
       notiz: (fd.get('notiz') || '').trim(),
       gespeichert: Date.now(),
     };
@@ -521,7 +935,7 @@ appEl.addEventListener('submit', async (ev) => {
       ca: zahlAus(fd.get('ca')), mg: zahlAus(fd.get('mg')),
       ec: us === null ? null : Math.round(us) / 1000,
       kh: zahlAus(fd.get('kh')), ph: zahlAus(fd.get('ph')),
-      stand: fd.get('stand') || '', quelle: (fd.get('quelle') || '').trim(), link: (fd.get('link') || '').trim(),
+      stand: fd.get('stand') || '', quelle: (fd.get('quelle') || '').trim(),
     });
     z.meldung = null;
     render(true);
@@ -529,13 +943,13 @@ appEl.addEventListener('submit', async (ev) => {
   }
 
   if (form.id === 'grundwerteform') {
-    const gw = { photo: {}, auto: {} };
+    const ziele = { photo: {}, auto: {} };
     for (const [name, wert] of fd.entries()) {
       const [typ, k, feld] = name.split('.');
-      gw[typ][k] = gw[typ][k] || {};
-      gw[typ][k][feld] = zahlAus(wert) || 0;
+      ziele[typ][k] = ziele[typ][k] || {};
+      ziele[typ][k][feld] = zahlAus(wert) || 0;
     }
-    z.store.saveGrundwerte(gw);
+    z.store.saveGrundwerte({ ziele });
     render(true);
   }
 });
@@ -543,6 +957,22 @@ appEl.addEventListener('submit', async (ev) => {
 appEl.addEventListener('change', (ev) => {
   const t = ev.target;
   if (t.id === 'growwahl') { waehleGrow(t.value); return; }
+  if (t.dataset && (t.dataset.aktion === 'lampe-waehlen' || t.dataset.aktion === 'lichtstunden')) {
+    const g = aktuellerGrow();
+    if (g) z.store.saveGrow({ ...g, [t.dataset.aktion === 'lampe-waehlen' ? 'lampe' : 'lichtStunden']: t.dataset.aktion === 'lampe-waehlen' ? t.value : Number(t.value) });
+    render(true); return;
+  }
+  if (t.dataset && t.dataset.aktion === 'anzucht-blau') {
+    z.anzuchtBlau = t.checked; merke('anzuchtBlau', t.checked ? '1' : '0'); return;
+  }
+  if (t.dataset && t.dataset.aktion === 'prozent') {
+    const g = aktuellerGrow();
+    if (g) {
+      z.store.saveGrow({ ...g, startProzent: Number(t.value) });
+      ereignis(g, `Düngermenge von ${Number(g.startProzent ?? 100)} % auf ${t.value} % geändert`);
+    }
+    render(true); return;
+  }
   if (t.id === 'typ') {
     // Formular mit passenden Feldern neu zeichnen, Eingaben übernehmen
     const form = t.form;
@@ -589,9 +1019,65 @@ appEl.addEventListener('click', async (ev) => {
   }
   if (a === 'neu') { z.neuerGrow = true; render(true); return; }
   if (a === 'abbrechen-neu') { z.neuerGrow = false; render(true); return; }
-  if (a === 'gabe') { z.tab = 'protokoll'; merke('tab', 'protokoll'); z.bearbeite = null; render(true); return; }
+  if (a === 'heute-giessen') { giessen(aktuellerGrow(), heute()); render(true); return; }
+  if (a === 'giessen') {
+    const t = P.tagAus(heute());
+    const von = Number(k.dataset.von), bis = Number(k.dataset.bis);
+    giessen(aktuellerGrow(), P.isoAus(t >= von && t <= bis ? t : von));
+    render(true); return;
+  }
+  if (a === 'melden') {
+    const g = aktuellerGrow(); const f = k.dataset.feld;
+    if (g) {
+      const wert = f === 'bluete' ? bluetestart(g) : heute();
+      z.store.saveGrow({ ...g, [f]: wert });
+      ereignis(g, { umtopf: 'In den Endtopf umgetopft', umstellung: 'Licht von 18/6 auf 12/12 umgestellt', bluete: `Erste Blütenansätze gesehen, Blütewoche 1 ab ${P.datumDe(wert)}` }[f]);
+    }
+    render(true); return;
+  }
+  if (a === 'melden-weg') {
+    const g = aktuellerGrow(); const f = k.dataset.feld;
+    // spätere Schritte hängen am früheren: mit zurücknehmen
+    const folge = { umtopf: ['umtopf', 'umstellung', 'bluete'], umstellung: ['umstellung', 'bluete'], bluete: ['bluete'] }[f];
+    if (g && frageMeilenstein(f)) {
+      const neu = { ...g }; folge.forEach((x) => { neu[x] = ''; }); z.store.saveGrow(neu);
+      ereignis(g, { umtopf: 'Umtopfen', umstellung: 'Lichtumstellung', bluete: 'Blütebeginn' }[f] + ' rückgängig gemacht');
+    }
+    render(true); return;
+  }
+  if (a === 'ansicht') { setzeAnsicht(k.dataset.wert); render(true); return; }
+  if (a === 'fb-erledigt') {
+    const f = z.feedback.find((x) => x.id === k.dataset.id);
+    if (f) z.store.saveFeedback({ ...f, erledigt: !f.erledigt });
+    render(true); return;
+  }
+  if (a === 'fb-weg') {
+    if (confirm('Dieses Feedback löschen?')) { z.store.deleteFeedback(k.dataset.id); render(true); }
+    return;
+  }
+  if (a === 'lampe-zeile') {
+    const tbody = k.closest('form').querySelector('tbody');
+    tbody.insertAdjacentHTML('beforeend', lampenZeile({}, tbody.rows.length));
+    tbody.rows[tbody.rows.length - 1].querySelector('input').focus();
+    return;
+  }
+  if (a === 'zurueck') { z.tab = 'heute'; merke('tab', 'heute'); render(true); return; }
+  if (a === 'lampe-neu') {
+    const l = { ...z.licht, lampen: [...lampen(), { id: Date.now().toString(36), name: 'Neue Lampe', punkte: [] }] };
+    z.store.saveLicht(l); render(true); return;
+  }
+  if (a === 'lampe-weg') {
+    if (confirm('Diese Lampe mit ihren Messwerten löschen?')) {
+      z.store.saveLicht({ ...z.licht, lampen: lampen().filter((x) => x.id !== k.dataset.id) });
+      render(true);
+    }
+    return;
+  }
+  if (a === 'messen') { z.messOffen = z.messOffen === k.dataset.woche ? null : k.dataset.woche; render(true); return; }
+  if (a === 'gabe-weg') { z.store.deleteEintrag(z.growId, k.dataset.id); render(true); return; }
   if (a === 'bearbeiten') {
     z.bearbeite = z.eintraege.find((e) => e.id === k.dataset.id) || null;
+    z.tab = 'protokoll'; merke('tab', 'protokoll');
     render(true); window.scrollTo(0, 0); return;
   }
   if (a === 'abbrechen') { z.bearbeite = null; render(true); return; }
@@ -611,7 +1097,7 @@ appEl.addEventListener('click', async (ev) => {
     return;
   }
   if (a === 'standard') {
-    if (confirm('Alle Grundwerte auf den Standard zurücksetzen?')) { z.store.saveGrundwerte(P.STANDARD_GRUNDWERTE); render(true); }
+    if (confirm('Alle Grundwerte auf den Standard zurücksetzen?')) { z.store.saveGrundwerte({ ziele: {} }); render(true); }
     return;
   }
   if (a === 'export') {
@@ -627,5 +1113,21 @@ appEl.addEventListener('click', async (ev) => {
 });
 
 abmeldenEl.addEventListener('click', () => z.store && z.store.abmelden());
+const fbEl = document.getElementById('feedback');
+if (fbEl) fbEl.addEventListener('click', () => {
+  if (!z.user) return;
+  if (z.tab === 'feedback') { z.tab = 'heute'; } else { z.vorFeedback = z.tab; z.tab = 'feedback'; z.feedbackDanke = false; }
+  merke('tab', z.tab); render(true); window.scrollTo(0, 0);
+});
+const anlEl = document.getElementById('anleitung');
+if (anlEl) anlEl.addEventListener('click', () => {
+  if (!z.user) return;
+  z.tab = z.tab === 'anleitung' ? 'heute' : 'anleitung'; merke('tab', z.tab); render(true); window.scrollTo(0, 0);
+});
+const einstEl = document.getElementById('einstellungen');
+if (einstEl) einstEl.addEventListener('click', () => {
+  if (!z.user) return;
+  z.tab = istEinst() ? 'heute' : 'lampen'; merke('tab', z.tab); render(true); window.scrollTo(0, 0);
+});
 
 start();
