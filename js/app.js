@@ -81,7 +81,11 @@ async function start() {
   }
   // Rückkehr von der Firebase-Bestätigungsseite ("Weiter")
   else if (q.get('bestaetigt')) { z.aktion = { modus: 'verifyEmail', zustand: 'fertig' }; history.replaceState(null, '', location.pathname); }
-  else if (q.get('passwort')) { z.aktion = { modus: 'resetPassword', zustand: 'fertig' }; history.replaceState(null, '', location.pathname); }
+  else if (q.get('passwort')) {
+    z.aktion = { modus: 'resetPassword', zustand: 'fertig' }; history.replaceState(null, '', location.pathname);
+    // Nach dem Zurücksetzen ist eine noch gespeicherte alte Sitzung ungültig: abmelden, damit man sich mit dem neuen Passwort anmeldet
+    if (z.store.modus === 'firebase') { try { await z.store.abmelden(); } catch (e) { console.warn(e); } }
+  }
   z.store.onUser((u) => {
     abos.forEach((f) => f && f()); abos = [];
     if (eintragAbo) { eintragAbo(); eintragAbo = null; }
@@ -90,12 +94,19 @@ async function start() {
     // ohne Anmeldung keine Menüknöpfe zeigen
     const nav = document.querySelector('.kopf-nav'); if (nav) nav.hidden = !u;
     const fb = document.getElementById('feedback'); if (fb) fb.hidden = !u;
-    if (!u) { renderLogin(); return; }
+    if (!u) { const grund = z.abmeldeGrund || ''; z.abmeldeGrund = null; renderLogin(grund); return; }
     // Zugang prüfen: freigeschaltet (Eintrag in "freigaben") oder Admin (darf Feedback lesen)
     z.adminOk = false; z.zugang = z.store.modus === 'demo' ? 'ok' : 'pruefe';
     let freigabe = null, gesperrt = null, adminAntwort = false, gestartet = false;
     const entscheide = () => {
-      if (gestartet) return;
+      // Zugang wurde während der Sitzung entfernt oder gesperrt: automatisch abmelden
+      if (gestartet) {
+        if (!z.adminOk && z.store.modus !== 'demo' && (freigabe === false || gesperrt === true)) {
+          z.abmeldeGrund = gesperrt === true ? 'Dein Zugang wurde gesperrt.' : 'Dein Zugang wurde vom Admin entfernt.';
+          z.store.abmelden().catch(() => {});
+        }
+        return;
+      }
       if (z.adminOk || z.store.modus === 'demo' || (freigabe === true && gesperrt === false)) { gestartet = true; z.zugang = 'ok'; starteDaten(); render(true); return; }
       if (gesperrt === true && adminAntwort) { z.zugang = 'gesperrt'; render(true); return; }
       if (freigabe === false && gesperrt === false && adminAntwort) {
