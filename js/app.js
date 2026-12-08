@@ -72,6 +72,13 @@ async function start() {
     return;
   }
   zeigeSync();
+  // Kommt man über einen Link aus einer Firebase-E-Mail, zuerst diesen erledigen
+  const q = new URLSearchParams(location.search);
+  if (q.get('mode') && q.get('oobCode') && z.store.modus === 'firebase') {
+    z.aktion = { modus: q.get('mode'), code: q.get('oobCode'), zustand: 'laeuft' };
+    history.replaceState(null, '', location.pathname);
+    starteAktion();
+  }
   z.store.onUser((u) => {
     abos.forEach((f) => f && f()); abos = [];
     if (eintragAbo) { eintragAbo(); eintragAbo = null; }
@@ -150,6 +157,7 @@ function render(erzwingen = false) {
     return;
   }
   z.renderAusstehend = false;
+  if (z.aktion) { renderAktion(); return; }
   if (!z.user) { renderLogin(); return; }
   if (z.zugang === 'pruefe') { appEl.innerHTML = '<p class="laedt">Zugang wird geprüft …</p>'; return; }
   if (z.zugang === 'gesperrt') {
@@ -175,6 +183,55 @@ document.addEventListener('focusout', () => {
     if (z.renderAusstehend && !(aktiv && aktiv.closest && aktiv.closest('form[data-form]'))) render();
   }, 250);
 });
+
+// ---------- Links aus E-Mails ----------
+async function starteAktion() {
+  const a = z.aktion;
+  try {
+    if (a.modus === 'verifyEmail') {
+      await z.store.aktionAnwenden(a.code);
+      a.zustand = 'fertig';
+    } else if (a.modus === 'resetPassword') {
+      a.email = await z.store.resetPruefen(a.code);
+      a.zustand = 'formular';
+    } else {
+      a.zustand = 'unbekannt';
+    }
+  } catch (e) {
+    console.warn(e);
+    a.zustand = 'fehler';
+  }
+  render(true);
+}
+
+function renderAktion() {
+  const a = z.aktion;
+  const weiter = '<div class="knopfreihe"><button data-aktion="aktion-ende">Weiter</button></div>';
+  let html = '';
+  if (a.zustand === 'laeuft') html = '<p class="laedt">Einen Moment …</p>';
+  else if (a.modus === 'verifyEmail' && a.zustand === 'fertig') {
+    html = `<h1>E-Mail-Adresse bestätigt</h1>
+      <p>Danke, deine E-Mail-Adresse ist jetzt bestätigt.</p>
+      <p>Jetzt muss dein Zugang nur noch vom Admin freigeschaltet werden. Sobald das passiert ist, kannst du den Düngeplaner benutzen. Du kannst dich schon anmelden, dann siehst du direkt, wann es losgeht.</p>${weiter}`;
+  } else if (a.modus === 'resetPassword' && a.zustand === 'formular') {
+    html = `<form id="resetform" data-form="reset">
+      <h1>Neues Passwort</h1>
+      <p class="klein">Für ${esc(a.email || '')}</p>
+      <label for="pw">Neues Passwort (mindestens 6 Zeichen)</label>
+      <input id="pw" name="pw" type="password" autocomplete="new-password" minlength="6" required>
+      <label for="pw2">Passwort wiederholen</label>
+      <input id="pw2" name="pw2" type="password" autocomplete="new-password" minlength="6" required>
+      ${a.meldung ? `<p class="fehler">${esc(a.meldung)}</p>` : ''}
+      <div class="knopfreihe"><button type="submit">Passwort speichern</button></div>
+    </form>`;
+  } else if (a.modus === 'resetPassword' && a.zustand === 'fertig') {
+    html = `<h1>Passwort geändert</h1><p>Du kannst dich jetzt mit deinem neuen Passwort anmelden.</p>${weiter}`;
+  } else {
+    html = `<h1>Link nicht mehr gültig</h1>
+      <p>Der Link ist abgelaufen oder wurde schon benutzt. Melde dich einfach an. Brauchst du einen neuen Link, kannst du ihn dort anfordern.</p>${weiter}`;
+  }
+  appEl.innerHTML = `<div class="karte anmeldung">${html}</div>`;
+}
 
 // Anmelden, Registrieren und Passwort vergessen als getrennte Ansichten
 function renderLogin(meldung = '', modus = z.loginModus || 'anmelden', gut = false) {
@@ -927,6 +984,13 @@ appEl.addEventListener('submit', async (ev) => {
   const form = ev.target;
   const fd = new FormData(form);
 
+  if (form.id === 'resetform') {
+    const a = z.aktion;
+    if (fd.get('pw') !== fd.get('pw2')) { a.meldung = 'Die beiden Passwörter stimmen nicht überein.'; render(true); return; }
+    try { await z.store.resetSetzen(a.code, fd.get('pw')); a.zustand = 'fertig'; }
+    catch (e) { a.meldung = fehlertext(e); }
+    render(true); return;
+  }
   if (form.id === 'login') {
     z.loginEmail = (fd.get('email') || '').trim();
     try { await z.store.anmelden(z.loginEmail, fd.get('pw')); }
@@ -1155,6 +1219,7 @@ appEl.addEventListener('click', async (ev) => {
     render(true); return;
   }
   if (a === 'abmelden') { z.store.abmelden(); return; }
+  if (a === 'aktion-ende') { z.aktion = null; z.loginModus = 'anmelden'; render(true); return; }
   if (a === 'neu') { z.neuerGrow = true; render(true); return; }
   if (a === 'abbrechen-neu') { z.neuerGrow = false; render(true); return; }
   if (a === 'heute-giessen') { giessen(aktuellerGrow(), heute()); render(true); return; }

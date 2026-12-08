@@ -44,6 +44,10 @@ export async function firebaseStore(config, onStatus) {
       return r;
     },
     bestaetigungSenden: () => authMod.sendEmailVerification(auth.currentUser),
+    // Links aus den E-Mails (eigene Aktions-URL): Adresse bestätigen, Passwort neu setzen
+    aktionAnwenden: async (code) => { await authMod.applyActionCode(auth, code); if (auth.currentUser) await auth.currentUser.reload(); },
+    resetPruefen: (code) => authMod.verifyPasswordResetCode(auth, code),
+    resetSetzen: (code, pw) => authMod.confirmPasswordReset(auth, code, pw),
     passwortVergessen: (email) => authMod.sendPasswordResetEmail(auth, email),
     abmelden: () => authMod.signOut(auth),
 
@@ -183,6 +187,7 @@ export function lokalerStore() {
     modus: 'demo',
     onUser(cb) { cb({ uid: 'demo', email: 'Demo-Modus (nur dieses Gerät)' }); return () => {}; },
     anmelden: async () => {}, registrieren: async () => {}, passwortVergessen: async () => {}, bestaetigungSenden: async () => {},
+    aktionAnwenden: async () => {}, resetPruefen: async () => 'demo@beispiel.de', resetSetzen: async () => {},
     abmelden: async () => {},
     onGrows(cb) {
       return abo(() => cb(Object.entries(daten.grows).map(([id, g]) => ({ id, ...g }))
