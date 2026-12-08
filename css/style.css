@@ -220,3 +220,5 @@ button.mini-breit { margin-top: 8px; padding: 8px 12px; font-size: 14px; }
 :root[data-ansicht=dunkel] button.mini:not(tr.aktuell button) { color: var(--gruen); }
 :root[data-ansicht=dunkel] tr.aktuell button.mini { color: #0f2414; }
 :root[data-ansicht=dunkel] button.zweit-mini { color: var(--grau) !important; }
+/* "Messen" in der aktuellen Woche lesbar halten */
+tr.aktuell button.zweit-mini { background: transparent; color: var(--text) !important; border: 1px solid var(--gruen); }
