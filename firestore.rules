@@ -8,10 +8,16 @@ service cloud.firestore {
         && request.auth.token.email.lower() == 'admin@example.com';
     }
 
-    // Freigeschaltet ist, wer in der Sammlung "freigaben" steht (das machst du in der App unter Einstellungen → Nutzer).
+    // Gesperrt ist, wer in der Sammlung "gesperrt" steht.
+    function gesperrt() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/gesperrt/$(request.auth.token.email.lower()));
+    }
+
+    // Freigeschaltet ist, wer in "freigaben" steht und nicht gesperrt ist (alles in der App unter Einstellungen → Nutzer).
     function freigeschaltet() {
       return request.auth != null && (admin()
-        || exists(/databases/$(database)/documents/freigaben/$(request.auth.token.email.lower())));
+        || (exists(/databases/$(database)/documents/freigaben/$(request.auth.token.email.lower())) && !gesperrt()));
     }
 
     // Freigaben: jeder darf nur nachsehen, ob er selbst freigeschaltet ist; ändern darf nur der Admin.
@@ -20,9 +26,15 @@ service cloud.firestore {
       allow write: if admin();
     }
 
-    // Anfragen: jeder Angemeldete darf für sich selbst eine Anfrage stellen.
+    // Sperren: jeder darf nur nachsehen, ob er selbst gesperrt ist; ändern darf nur der Admin.
+    match /gesperrt/{email} {
+      allow read: if admin() || (request.auth != null && request.auth.token.email.lower() == email);
+      allow write: if admin();
+    }
+
+    // Anfragen: jeder Angemeldete darf für sich selbst eine Anfrage stellen, außer er ist gesperrt.
     match /anfragen/{uid} {
-      allow create, update: if request.auth != null && request.auth.uid == uid
+      allow create, update: if request.auth != null && request.auth.uid == uid && !gesperrt()
         && request.resource.data.email == request.auth.token.email.lower();
       allow read: if admin() || (request.auth != null && request.auth.uid == uid);
       allow delete: if admin();
