@@ -60,7 +60,23 @@ async function start() {
   window.addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); z.installEvent = ev; render(); });
   window.addEventListener('appinstalled', () => { z.installEvent = null; z.installiert = true; render(); });
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service Worker', e));
+    // Updates: beim Öffnen und beim Zurückkehren zur App nach einer neuen Version schauen,
+    // eine neue Version übernimmt sofort und die Seite lädt einmal neu
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      const pruefe = () => reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pruefe(); });
+      setInterval(pruefe, 30 * 60 * 1000);
+    }).catch((e) => console.warn('Service Worker', e));
+    let neuGeladen = false;
+    const hatteSteuerung = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hatteSteuerung || neuGeladen) return;
+      // nicht mitten in einer Eingabe neu laden
+      const aktiv = document.activeElement;
+      if (aktiv && aktiv.closest && aktiv.closest('form[data-form]')) return;
+      neuGeladen = true;
+      location.reload();
+    });
   }
   window.addEventListener('online', zeigeSync);
   window.addEventListener('offline', zeigeSync);
@@ -312,7 +328,7 @@ const fehlertext = (e) => {
 };
 
 // Stand dieser Version, wird bei jedem Update angepasst
-const STAND = '09.12.2026, 00:20';
+const STAND = '09.12.2026, 00:30';
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
 const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Dünger'], ['konto', 'Konto']];
 const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);

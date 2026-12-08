@@ -1,6 +1,6 @@
 // Service Worker: hält die App offline verfügbar.
 // Bei jeder Änderung an den Dateien die Versionsnummer erhöhen.
-const VERSION = 'dp-v32';
+const VERSION = 'dp-v33';
 const DATEIEN = [
   './', 'index.html', 'css/style.css', 'js/app.js', 'js/plan.js', 'js/store.js', 'js/firebase-config.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -11,7 +11,8 @@ const FIREBASE_DATEIEN = ['firebase-app.js', 'firebase-auth.js', 'firebase-fires
 
 self.addEventListener('install', (ev) => {
   ev.waitUntil(caches.open(VERSION).then(async (c) => {
-    await c.addAll(DATEIEN);
+    // am Browser-Zwischenspeicher vorbei laden, sonst landet beim Update eine alte Datei im Cache
+    await c.addAll(DATEIEN.map((d) => new Request(d, { cache: 'reload' })));
     // Firebase-Bibliotheken gleich mit vorhalten; scheitert das, werden sie beim ersten Laden geholt
     await Promise.all(FIREBASE_DATEIEN.map((u) => c.add(u).catch(() => {})));
   }).then(() => self.skipWaiting()));
@@ -45,7 +46,7 @@ self.addEventListener('fetch', (ev) => {
 
   // eigene Dateien: erst Netz (damit Updates ankommen), sonst Cache
   ev.respondWith(
-    fetch(req).then((res) => {
+    fetch(req, { cache: 'no-cache' }).then((res) => {
       if (res.ok) { const kopie = res.clone(); caches.open(VERSION).then((c) => c.put(req, kopie)); }
       return res;
     }).catch(() => caches.match(req).then((t) => t || caches.match('index.html'))),
