@@ -56,6 +56,9 @@ setzeAnsicht(lese('ansicht') || 'dunkel');
 
 // ---------- Start ----------
 async function start() {
+  // Installieren als App (Chrome/Edge am Desktop und Android bieten das an)
+  window.addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); z.installEvent = ev; render(); });
+  window.addEventListener('appinstalled', () => { z.installEvent = null; z.installiert = true; render(); });
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service Worker', e));
   }
@@ -307,7 +310,7 @@ const fehlertext = (e) => {
 };
 
 // Stand dieser Version, wird bei jedem Update angepasst
-const STAND = '08.12.2026, 22:36';
+const STAND = '08.12.2026, 23:02';
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
 const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Dünger'], ['konto', 'Konto']];
 const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);
@@ -348,7 +351,9 @@ function renderHaupt() {
     html += `<div class="leiste"><button class="zweit" data-aktion="zurueck">‹ Zurück zum Grow</button><h1 style="margin:0">Einstellungen</h1></div>
       <div class="leiste"><span class="klein">Darstellung</span><span class="ansicht">
         <button data-aktion="ansicht" data-wert="dunkel" class="${document.documentElement.dataset.ansicht !== 'hell' ? 'an' : ''}">Dunkel</button>
-        <button data-aktion="ansicht" data-wert="hell" class="${document.documentElement.dataset.ansicht === 'hell' ? 'an' : ''}">Hell</button></span></div>
+        <button data-aktion="ansicht" data-wert="hell" class="${document.documentElement.dataset.ansicht === 'hell' ? 'an' : ''}">Hell</button></span>
+        ${istAlsApp() ? '' : '<button class="zweit mini-breit" data-aktion="installieren">Als App installieren</button>'}</div>
+      ${z.installHilfe && !istAlsApp() ? installKarte() : ''}
       <nav class="tabs">${einstTabs().map(([k, t]) => `<button data-tab="${k}" class="${z.tab === k ? 'aktiv' : ''}">${t}</button>`).join('')}</nav>`;
     if (z.tab === 'lampen') html += tabLampen();
     if (z.tab === 'wasser') html += tabWasser();
@@ -924,6 +929,31 @@ function tabLampen() {
     <div class="knopfreihe"><button class="zweit" data-aktion="lampe-neu">+ Neue Lampe</button></div>`;
 }
 
+// Knopf bzw. Anleitung, um die Seite als App ohne Adresszeile zu installieren
+function istAlsApp() {
+  return !!(z.installiert || (window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: window-controls-overlay)').matches)) || navigator.standalone);
+}
+function installKarte() {
+  const ua = navigator.userAgent;
+  const alsApp = istAlsApp();
+  let inhalt;
+  if (alsApp || z.installiert) inhalt = '<p>✓ Der Düngeplaner läuft bereits als App.</p>';
+  else if (z.installEvent) inhalt = `<p class="klein">Installiert öffnet sich der Düngeplaner in einem eigenen Fenster ohne Adresszeile und bekommt ein eigenes Symbol.</p>
+      <div class="knopfreihe"><button data-aktion="installieren">Als App installieren</button></div>`;
+  else {
+    let weg;
+    if (/iPhone|iPad|iPod/.test(ua)) weg = 'In Safari unten auf <b>Teilen</b> tippen, dann <b>Zum Home-Bildschirm</b>.';
+    else if (/Edg\//.test(ua)) weg = 'Oben rechts im Menü <b>…</b> auf <b>Apps → Diese Website als App installieren</b>. Ist der Düngeplaner schon installiert, steht er dort unter <b>Apps</b>.';
+    else if (/Firefox\//.test(ua)) weg = 'Firefox kann Webseiten am Computer nicht als App installieren. Öffne den Düngeplaner dafür einmal in <b>Chrome</b> oder <b>Edge</b>.';
+    else if (/Android/.test(ua)) weg = 'Im Browser-Menü <b>⋮</b> auf <b>App installieren</b> bzw. <b>Zum Startbildschirm hinzufügen</b>.';
+    else if (/Chrome\//.test(ua)) weg = 'Rechts in der Adresszeile auf das Symbol <b>Installieren</b> klicken (Bildschirm mit Pfeil) oder im Menü <b>⋮</b> auf <b>Streamen, speichern und teilen → Seite als App installieren</b>. Ist er schon installiert, öffnest du ihn über das Symbol auf dem Desktop bzw. im Startmenü.';
+    else if (/Safari\//.test(ua)) weg = 'In Safari im Menü <b>Ablage</b> auf <b>Zum Dock hinzufügen</b>.';
+    else weg = 'Nutze dafür am besten Chrome oder Edge.';
+    inhalt = `<p class="klein">${weg}</p>`;
+  }
+  return `<div class="karte"><h2 style="margin-top:0">Als App installieren</h2>${inhalt}</div>`;
+}
+
 function tabKonto() {
   return `<div class="karte"><h2 style="margin-top:0">Angemeldet als</h2>
       <p>${esc((z.user && z.user.email) || '')}</p>
@@ -1487,6 +1517,15 @@ appEl.addEventListener('click', async (ev) => {
   if (a === 'neu') { z.neuerGrow = true; render(true); return; }
   if (a === 'abbrechen-neu') { z.neuerGrow = false; render(true); return; }
   if (a === 'heute-giessen') { giessen(aktuellerGrow(), heute()); render(true); return; }
+  if (a === 'installieren') {
+    // Bietet der Browser das Installieren nicht direkt an, Anleitung für diesen Browser zeigen
+    if (!z.installEvent) { z.installHilfe = !z.installHilfe; render(true); return; }
+    z.installEvent.prompt();
+    try { const r = await z.installEvent.userChoice; if (r && r.outcome === 'accepted') z.installiert = true; } catch (e) { console.warn(e); }
+    z.installEvent = null;
+    render(true);
+    return;
+  }
   if (a === 'anleitung-teil') { z.anleitungTeil = k.dataset.teil; render(true); window.scrollTo(0, 0); return; }
   if (a === 'vorrat-fertig') {
     const duenger = { ...(z.vorratEntwurf || {}), gefragt: true };

@@ -264,3 +264,4 @@ p.tipp { margin: 4px 4px 14px; }
 .hintergrund sup { font-size: 0.7em; color: var(--gruen); }
 .quellen li { margin: 4px 0; word-break: break-word; }
 .quellen a { color: var(--gruen); }
+[hidden] { display: none !important; }
