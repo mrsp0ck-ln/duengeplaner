@@ -337,7 +337,7 @@ const fehlertext = (e) => {
 };
 
 // Stand dieser Version, wird bei jedem Update angepasst
-const STAND = '09.12.2026, 00:45';
+const STAND = '09.12.2026, 10:18';
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
 const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Dünger'], ['konto', 'Konto']];
 const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);
@@ -412,8 +412,10 @@ function renderHaupt() {
   if (z.gwGeladen && !(z.grundwerte && z.grundwerte.duenger && z.grundwerte.duenger.gefragt)) html += duengerFrage();
 
   if (zeigeNeu) {
+    // Bisherige Eingaben bleiben erhalten, auch wenn die Seite zwischendurch neu gezeichnet wird
     html += `<h1>Neuer Grow</h1>` + growFormular({
       typ: 'photo', bluetedauer: P.BLUETEDAUER.photo.standard, calcium: P.calciumQuelle({ calcium: 'auto' }, z.grundwerte) || 'auto', erde: 'unbekannt', kanne: 5, start: heute(), startProzent: 100,
+      ...(z.neuEntwurf || {}),
     }, true);
     appEl.innerHTML = html;
     return;
@@ -1083,7 +1085,6 @@ function tabNutzer() {
     </div>`).join('');
   return `<div class="karte"><h2 style="margin-top:0">Offene Anfragen</h2>
       ${anfragen || '<p class="klein">Keine offenen Anfragen.</p>'}</div>
-    ${ntfyKarte()}
     <div class="karte"><h2 style="margin-top:0">Freigeschaltet</h2>
       ${freigaben || '<p class="klein">Außer dir ist noch niemand freigeschaltet.</p>'}
       <form data-form="nutzer" id="nutzerform" class="leiste" style="margin-top:12px">
@@ -1097,7 +1098,8 @@ function tabNutzer() {
         <li><b>Ablehnen</b> bzw. <b>Entfernen:</b> Der Zugang ist weg, aber nicht blockiert. Meldet sich die Person wieder an, landet sie erneut bei dir als Anfrage.</li>
         <li><b>Sperren:</b> Die Person kommt nicht mehr rein und kann auch keine neue Anfrage stellen. Ihre Daten bleiben erhalten. <b>Entsperren</b> hebt das auf, danach kann die Person wieder anfragen. Schaltest du eine gesperrte Adresse direkt frei, ist die Sperre automatisch weg.</li>
         <li><b>Ganz löschen</b> (Anmeldedaten und gespeicherte Daten) geht nur in der Firebase-Konsole: Authentication → Nutzer → Konto löschen, und unter Firestore → Daten → users den Ordner der Person. Aus der App heraus ginge das nur mit einem kostenpflichtigen Firebase-Tarif.</li>
-      </ul></div>`;
+      </ul></div>
+    ${ntfyKarte()}`;
 }
 
 function tabFeedback() {
@@ -1362,6 +1364,7 @@ appEl.addEventListener('submit', async (ev) => {
 
   if (form.id === 'growform') {
     const neu = form.dataset.neu === '1';
+    if (neu) z.neuEntwurf = null;
     const alt = neu ? {} : aktuellerGrow();
     const typ = fd.get('typ');
     const grow = {
@@ -1541,6 +1544,14 @@ function growUngespeichert(ev) {
   if (knopf) knopf.insertAdjacentHTML('afterend', `<span class="speicherstatus offen">${z.growMeldung.text}</span>`);
 }
 appEl.addEventListener('input', growUngespeichert);
+function neuEntwurfMerken(ev) {
+  const gf = ev.target.closest && ev.target.closest('#growform');
+  if (!gf || gf.dataset.neu !== '1') return;
+  const g = Object.fromEntries(new FormData(gf).entries());
+  z.neuEntwurf = { ...(z.neuEntwurf || {}), ...g, kanne: zahlAus(g.kanne) || 5 };
+}
+appEl.addEventListener('input', neuEntwurfMerken);
+appEl.addEventListener('change', neuEntwurfMerken);
 appEl.addEventListener('change', growUngespeichert);
 appEl.addEventListener('input', (ev) => {
   const form = ev.target.closest && ev.target.closest('#wasserform');
@@ -1589,7 +1600,8 @@ appEl.addEventListener('change', (ev) => {
   }
   if ((t.name === 'laeuft' || t.id === 'stand') && t.form && t.form.id === 'growform') {
     const g = Object.fromEntries(new FormData(t.form).entries());
-    t.form.outerHTML = growFormular({ ...g, kanne: zahlAus(g.kanne) || 5 }, true);
+    z.neuEntwurf = { ...g, kanne: zahlAus(g.kanne) || 5 };
+    t.form.outerHTML = growFormular(z.neuEntwurf, true);
     return;
   }
   if (t.id === 'typ') {
@@ -1600,6 +1612,7 @@ appEl.addEventListener('change', (ev) => {
     g.typ = t.value;
     g.bluetedauer = P.BLUETEDAUER[t.value].standard;
     const neu = form.dataset.neu === '1';
+    if (neu) z.neuEntwurf = { ...g, kanne: zahlAus(g.kanne) || 5 };
     form.outerHTML = growFormular({ ...(neu ? {} : aktuellerGrow()), ...g, kanne: zahlAus(g.kanne) || 5 }, neu);
     return;
   }
@@ -1640,7 +1653,7 @@ appEl.addEventListener('click', async (ev) => {
   }
   if (a === 'abmelden') { abmeldenSicher(); return; }
   if (a === 'aktion-ende') { z.aktion = null; z.loginModus = 'anmelden'; render(true); return; }
-  if (a === 'neu') { z.neuerGrow = true; render(true); return; }
+  if (a === 'neu') { z.neuerGrow = true; z.neuEntwurf = null; render(true); return; }
   if (a === 'abbrechen-neu') { z.neuerGrow = false; render(true); return; }
   if (a === 'heute-giessen') { giessen(aktuellerGrow(), heute()); render(true); return; }
   if (a === 'installieren') {
