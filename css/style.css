@@ -274,3 +274,43 @@ form.ungespeichert button[type=submit] { background: #e0a43a !important; color: 
 .wahl label.radio:has(input:checked) { border-color: var(--gruen); color: var(--gruen); font-weight: 600; }
 .zaehler { display: inline-block; min-width: 18px; height: 18px; line-height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: #e04848; color: #fff !important; font-size: 11px; font-weight: 700; text-align: center; vertical-align: middle; }
 #ntfykanal { flex: 1; font-family: monospace; }
+
+/* ---------- Update Dezember: Messen, Notizen, Verlauf, Einrichtung, Google ---------- */
+.messfelder { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 6px 0; }
+.messfelder label { display: flex; flex-direction: column; justify-content: flex-end; font-size: 12px; color: var(--grau); gap: 3px; }
+.messfelder input { width: 100%; }
+#notizform textarea { width: 100%; margin: 6px 0; box-sizing: border-box; }
+tr.notizzeile td span { font-style: italic; }
+tr.klapp td { text-align: left; padding: 6px 8px; }
+.klappkarte { padding-top: 6px; padding-bottom: 6px; }
+.klappkopf { display: flex; justify-content: space-between; align-items: center; width: 100%; background: none !important; border: 0 !important; color: var(--text) !important; font-size: 1.15em; font-weight: 700; padding: 8px 0 !important; cursor: pointer; box-shadow: none !important; }
+.klappkopf span:last-child { font-size: 13px; font-weight: 400; color: var(--grau); }
+.phhilfe { display: block; margin-top: 4px; padding: 6px 8px; border-left: 3px solid var(--gruen); background: rgba(47,107,58,0.08); border-radius: 4px; font-size: 0.92em; }
+.einrichtung { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 12px; font-size: 14px; color: var(--grau); }
+.einrichtung .jetzt { color: var(--text); font-weight: 700; }
+.einrichtung .fertig { color: var(--gruen); }
+.einrichtung .pfeil { opacity: 0.6; }
+.haerte { margin: 10px 0; padding: 8px 12px; border-radius: 8px; background: rgba(47,107,58,0.08); }
+.haerte.warnung { background: rgba(224,164,58,0.15); border-left: 3px solid #e0a43a; }
+.haerte p { margin: 4px 0; }
+svg.verlauf { width: 100%; height: auto; display: block; margin-bottom: 6px; }
+svg.verlauf .gitter { stroke: var(--linie); stroke-width: 1; }
+svg.verlauf .achse { fill: var(--grau); font-size: 11px; }
+svg.verlauf .linie { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+svg.verlauf .linie.ec, svg.verlauf .punkt.ec { stroke: var(--blau); }
+svg.verlauf .linie.ph, svg.verlauf .punkt.ph { stroke: var(--gruen); }
+svg.verlauf .linie.phvor, svg.verlauf .punkt.phvor { stroke: #e0a43a; stroke-dasharray: 5 4; }
+svg.verlauf .punkt { fill: var(--karte); stroke-width: 2; }
+svg.verlauf .punkt.phvor { stroke-dasharray: none; }
+.legende { display: inline-block; width: 14px; height: 3px; vertical-align: middle; border-radius: 2px; }
+.legende.ph { background: var(--gruen); }
+.legende.phvor { background: #e0a43a; }
+.hintergrund h3, .karte h3 { margin: 14px 0 4px; font-size: 1em; }
+button.google { display: flex; align-items: center; justify-content: center; gap: 10px; background: #fff !important; color: #1f1f1f !important; border: 1px solid #c6c6c6 !important; font-weight: 600; }
+button.google .g { font-weight: 800; color: #4285f4; font-size: 1.1em; }
+details.ernte { margin: 10px 0; padding: 8px 12px; border: 1px solid var(--linie); border-radius: 8px; }
+details.ernte summary { cursor: pointer; font-weight: 600; }
+:root[data-ansicht=dunkel] .phhilfe { background: rgba(127,214,160,0.08); }
+:root[data-ansicht=dunkel] .haerte { background: rgba(127,214,160,0.07); }
+:root[data-ansicht=dunkel] .klappkopf { color: inherit !important; }
+@media (max-width: 520px) { table.plan .knoepfe { flex-wrap: wrap; } }

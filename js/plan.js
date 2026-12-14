@@ -107,7 +107,33 @@ export function wasserWirksam(wasser) {
     const v = wasser && wasser[k];
     if (v !== undefined && v !== null && v !== '' && !isNaN(Number(v))) { w[k] = Number(v); eigen = true; }
   }
-  return { ...w, eigen };
+  // Verschnitt mit Osmose-, Regen- oder destilliertem Wasser: nur der Leitungswasser-Anteil bringt Mineralien mit
+  const anteil = leitungsAnteil(wasser);
+  if (anteil < 1) { w.ca *= anteil; w.mg *= anteil; w.ec *= anteil; w.kh *= anteil; }
+  return { ...w, eigen, anteil };
+}
+export function leitungsAnteil(wasser) {
+  const a = wasser && Number(wasser.anteil);
+  return a > 0 && a < 100 ? a / 100 : 1;
+}
+
+// Härte des Leitungswassers einordnen und, falls nötig, einen Verschnitt vorschlagen
+export function haerte(wasser) {
+  if (!wasser || wasser.ca == null || wasser.ca === '') return null;
+  const ca = Number(wasser.ca) || 0, mg = Number(wasser.mg) || 0;
+  const gh = ca / 7.14 + mg / 4.34;
+  const kh = wasser.kh != null && wasser.kh !== '' ? Number(wasser.kh) : null;
+  let stufe, text;
+  if (gh < 4) { stufe = 'sehr weich'; text = 'Geht gut, aber nur mit Calcium-Dünger (Calcinit oder CalMag) und Bittersalz. Der pH-Wert ist kaum abgepuffert: pH-Minus nur tropfenweise.'; }
+  else if (gh <= 14) { stufe = gh < 8 ? 'weich' : 'mittel'; text = 'Ideal. Die App gleicht Calcium und Magnesium passend aus.'; }
+  else if (gh <= 21) { stufe = 'hart'; text = 'Geht. Calcium-Dünger fällt fast weg, Bittersalz wird wichtig, und du brauchst mehr pH-Minus.'; }
+  else { stufe = 'sehr hart'; text = 'Zu viel Calcium und Karbonat: mit Osmose-, Regen- oder destilliertem Wasser verschneiden.'; }
+  // Verschnitt: Gesamthärte auf höchstens 14 °dH und Karbonathärte auf höchstens 10 °dH bringen
+  const grenzen = [14 / gh];
+  if (kh) grenzen.push(10 / kh);
+  const anteil = Math.min(1, ...grenzen);
+  const verschnitt = anteil < 0.95 ? Math.max(10, Math.floor(anteil * 20) * 5) : 100; // auf 5 % abgerundet
+  return { gh: Math.round(gh * 10) / 10, kh, stufe, text, verschnitt };
 }
 
 // Berechnet ml Stammlösung je Liter (ungerundet) aus den Zielen.
@@ -399,7 +425,7 @@ export function status(grow, grundwerte, iso, wasser) {
   if (e.typ === 'photo' && t < e.s) woche = `Vegetative Phase Woche ${Math.floor((t - e.u) / 7) + 1}`;
   else if (e.typ === 'photo' && t < e.b) woche = `Vorblüte / Stretch Woche ${Math.floor((t - e.s) / 7) + 1}, Tag ${t - e.s + 1} nach 12/12`;
   else if (e.typ === 'auto' && t < e.b) woche = `Vegetative Phase Woche ${Math.floor((t - e.u) / 7) + 1}`;
-  else woche = `Blütephase Woche ${Math.floor((t - e.b) / 7) + 1} von ${e.L}`;
+  else woche = `Blütephase Woche ${Math.floor((t - e.b) / 7) + 1} von ${e.L} · Blütetag ${t - e.b + 1}`;
   return {
     zustand: 'laeuft',
     plan: p,
@@ -408,6 +434,20 @@ export function status(grow, grundwerte, iso, wasser) {
     tagSeitUmtopf: t - e.u + 1,
     tageBisErnte: e.ernte - t,
   };
+}
+
+// pH-Hilfe: aus eigenen Messungen (pH nach dem Mischen, Tropfen pH-Minus, pH danach) einen Vorschlag ableiten.
+// gruppe: 'veg' oder 'bluete' (andere Dünger, anderer Ausgangs-pH). Ziel-pH 6,3.
+export function phVorschlag(liste, gruppe, liter, ziel = 6.3) {
+  const daten = (liste || []).filter((m) => m.gruppe === gruppe && m.phVor > 0 && m.liter > 0).slice(-6);
+  if (daten.length < 2) return null;
+  const median = (a) => { const b = [...a].sort((x, y) => x - y); const m = Math.floor(b.length / 2); return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+  const phVor = median(daten.map((m) => m.phVor));
+  const raten = daten.filter((m) => m.tropfen > 0 && m.phNach > 0 && m.phNach < m.phVor).map((m) => m.tropfen / (m.liter * (m.phVor - m.phNach)));
+  if (phVor <= 6.5) return { anzahl: daten.length, phVor, tropfen: 0 };
+  if (!raten.length) return { anzahl: daten.length, phVor, tropfen: null };
+  const tropfen = Math.max(1, Math.round(median(raten) * liter * (phVor - ziel)));
+  return { anzahl: daten.length, phVor, tropfen };
 }
 
 // Anzeigename einer Wochenzeile. Intern bleiben die alten Namen ("Wachstum W3", "Anzucht"),

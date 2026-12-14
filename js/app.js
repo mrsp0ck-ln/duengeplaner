@@ -14,6 +14,7 @@ const z = {
   eintraege: [],
   grundwerte: null,
   wasser: null,
+  mischZu: lese('mischZu') === '1',
   tab: 'heute', // beim Öffnen immer bei "Heute" des zuletzt gewählten Grows starten
   sync: { ausCache: false, ausstehend: false },
   neuerGrow: false,
@@ -45,7 +46,8 @@ const aktuellerGrow = () => z.grows.find((g) => g.id === z.growId) || null;
 // Admin ist, wer das Feedback lesen darf. Das entscheiden allein die Firestore-Regeln,
 // so steht keine Admin-Adresse öffentlich im Code.
 const istAdmin = () => z.store && (z.store.modus === 'demo' || z.adminOk);
-const gaben = () => z.eintraege.filter((e) => e.art !== 'ereignis');
+const istGabe = (e) => e.art !== 'ereignis' && e.art !== 'notiz';
+const gaben = () => z.eintraege.filter(istGabe);
 
 // ---------- Darstellung: dunkel ist voreingestellt ----------
 function setzeAnsicht(a) {
@@ -116,19 +118,21 @@ async function start() {
     if (!u) { const grund = z.abmeldeGrund || ''; z.abmeldeGrund = null; renderLogin(grund); return; }
     // Zugang prüfen: freigeschaltet (Eintrag in "freigaben") oder Admin (darf Feedback lesen)
     z.adminOk = false; z.zugang = z.store.modus === 'demo' ? 'ok' : 'pruefe';
-    let freigabe = null, gesperrt = null, adminAntwort = false, gestartet = false;
+    let freigabe = null, gesperrt = null, adminAntwort = false, gestartet = false, auto = null;
+    // automatische Freischaltung zählt nur mit bestätigter E-Mail (Google-Konten sind immer bestätigt)
+    const autoOk = () => auto === true && u.bestaetigt !== false;
     const entscheide = () => {
       // Zugang wurde während der Sitzung entfernt oder gesperrt: automatisch abmelden
       if (gestartet) {
-        if (!z.adminOk && z.store.modus !== 'demo' && (freigabe === false || gesperrt === true)) {
+        if (!z.adminOk && z.store.modus !== 'demo' && ((freigabe === false && auto === false) || gesperrt === true)) {
           z.abmeldeGrund = gesperrt === true ? 'Dein Zugang wurde gesperrt.' : 'Dein Zugang wurde vom Admin entfernt.';
           z.store.abmelden().catch(() => {});
         }
         return;
       }
-      if (z.adminOk || z.store.modus === 'demo' || (freigabe === true && gesperrt === false)) { gestartet = true; z.zugang = 'ok'; starteDaten(); render(true); return; }
+      if (z.adminOk || z.store.modus === 'demo' || ((freigabe === true || autoOk()) && gesperrt === false)) { gestartet = true; z.zugang = 'ok'; starteDaten(); render(true); return; }
       if (gesperrt === true && adminAntwort) { z.zugang = 'gesperrt'; render(true); return; }
-      if (freigabe === false && gesperrt === false && adminAntwort) {
+      if (freigabe === false && auto !== null && !autoOk() && gesperrt === false && adminAntwort) {
         if (z.zugang !== 'wartet') {
           z.zugang = 'wartet';
           // Neue Anfrage: Admin per ntfy benachrichtigen (ohne E-Mail-Adresse in der Nachricht)
@@ -143,6 +147,7 @@ async function start() {
     };
     abos.push(z.store.onFeedback((f) => { z.adminOk = true; adminAntwort = true; z.feedback = f; entscheide(); render(); }, () => { adminAntwort = true; entscheide(); }));
     abos.push(z.store.onFreigabe(u.email || '', (ja) => { freigabe = ja; entscheide(); }, () => { freigabe = false; entscheide(); }));
+    abos.push(z.store.onZugang((ja) => { auto = ja; z.autoFreigabe = ja; entscheide(); }, () => { auto = false; entscheide(); }));
     abos.push(z.store.onGesperrt(u.email || '', (ja) => { gesperrt = ja; if (!ja && z.zugang === 'gesperrt') z.zugang = 'pruefe'; entscheide(); }, () => { gesperrt = false; entscheide(); }));
     if (z.store.modus === 'demo') entscheide();
     render(true);
@@ -160,7 +165,7 @@ function starteDaten() {
       render();
     }, fehler));
     abos.push(z.store.onGrundwerte((gw) => { z.grundwerte = gw; z.gwGeladen = true; render(); }, fehler));
-    abos.push(z.store.onWasser((w) => { z.wasser = w; render(); }, fehler));
+    abos.push(z.store.onWasser((w) => { z.wasser = w; z.wasserGeladen = true; render(); }, fehler));
     abos.push(z.store.onMesswerte((m) => { z.messwerte = m || {}; render(); }, fehler));
     abos.push(z.store.onLicht((l) => { z.licht = l || {}; render(); }, fehler));
     if (istAdmin()) {
@@ -295,6 +300,8 @@ function renderLogin(meldung = '', modus = z.loginModus || 'anmelden', gut = fal
       ${msg}
       <div class="knopfreihe"><button type="submit">Konto erstellen</button></div>
       <p class="klein">Du bekommst eine E-Mail, um deine Adresse zu bestätigen. Danach muss dein Zugang noch freigeschaltet werden.</p>
+      <div class="trenner"><span>oder</span></div>
+      <button type="button" class="google breit" data-login="google"><span class="g">G</span> Mit Google anmelden</button>
       <p><button type="button" class="link-knopf" data-login="anmelden">Ich habe schon ein Konto: anmelden</button></p>
     </form>`;
     return;
@@ -320,8 +327,11 @@ function renderLogin(meldung = '', modus = z.loginModus || 'anmelden', gut = fal
     ${msg}
     <div class="knopfreihe"><button type="submit">Anmelden</button></div>
     <p><button type="button" class="link-knopf" data-login="vergessen">Passwort vergessen?</button></p>
+    <div class="trenner"><span>oder</span></div>
+    <button type="button" class="google breit" data-login="google"><span class="g">G</span> Mit Google anmelden</button>
+    <p class="klein">Ohne eigenes Passwort, auf Handy und PC mit demselben Google-Konto.</p>
     <div class="trenner"><span>Noch kein Konto?</span></div>
-    <button type="button" class="zweit breit" data-login="registrieren">Neues Konto erstellen</button>
+    <button type="button" class="zweit breit" data-login="registrieren">Neues Konto mit E-Mail erstellen</button>
   </form>`;
 }
 
@@ -337,7 +347,7 @@ const fehlertext = (e) => {
 };
 
 // Stand dieser Version, wird bei jedem Update angepasst
-const STAND = '14.12.2026, 18:38';
+const STAND = '14.12.2026, 19:35';
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
 const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Dünger'], ['konto', 'Konto']];
 const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);
@@ -409,9 +419,25 @@ function renderHaupt() {
     </div>`;
   }
 
-  if (z.gwGeladen && !(z.grundwerte && z.grundwerte.duenger && z.grundwerte.duenger.gefragt)) html += duengerFrage();
+  // Ersteinrichtung: 1. Dünger, 2. Wasser, 3. erster Grow
+  const ersterStart = !z.grows.length;
+  const duengerOffen = z.gwGeladen && !(z.grundwerte && z.grundwerte.duenger && z.grundwerte.duenger.gefragt);
+  const wasserOffen = ersterStart && !duengerOffen && z.wasserGeladen && !(z.wasser && z.wasser.ca != null && z.wasser.ca !== '') && !z.wasserSpaeter;
+  if (duengerOffen) {
+    html += (ersterStart ? einrichtungSchritte(1) : '') + duengerFrage();
+    if (ersterStart) { appEl.innerHTML = html; return; }
+  } else if (wasserOffen) {
+    html += einrichtungSchritte(2) + tabWasser(true) + `<div class="knopfreihe"><button class="zweit" data-aktion="wasser-spaeter">Später eintragen</button></div>`;
+    appEl.innerHTML = html;
+    return;
+  }
 
   if (zeigeNeu) {
+    if (ersterStart) {
+      html += einrichtungSchritte(3);
+      const h = P.haerte(z.wasser);
+      if (h && h.verschnitt < 100 && P.leitungsAnteil(z.wasser) === 1) html += `<p class="hinweis klein">Dein Wasser ist ${h.stufe} (${zahl(h.gh)} °dH). Empfehlung: ${h.verschnitt} % Leitungswasser und ${100 - h.verschnitt} % Osmose-, Regen- oder destilliertes Wasser. Einstellen kannst du das jederzeit unter Einstellungen → Wasser.</p>`;
+    }
     // Bisherige Eingaben bleiben erhalten, auch wenn die Seite zwischendurch neu gezeichnet wird
     html += `<h1>Neuer Grow</h1>` + growFormular({
       typ: 'photo', bluetedauer: P.BLUETEDAUER.photo.standard, calcium: P.calciumQuelle({ calcium: 'auto' }, z.grundwerte) || 'auto', erde: 'unbekannt', kanne: 5, start: heute(), startProzent: 100,
@@ -430,6 +456,12 @@ function renderHaupt() {
   if (z.tab === 'grow') html += `<h1>Daten ändern</h1>` + growFormular(grow, false);
   if (z.tab === 'licht') html += tabLicht(grow);
   appEl.innerHTML = html;
+}
+
+// Fortschrittsanzeige der Ersteinrichtung
+function einrichtungSchritte(n) {
+  const s = ['Dünger', 'Wasser', 'Erster Grow'];
+  return `<div class="einrichtung">${s.map((t, i) => `<span class="${i + 1 < n ? 'fertig' : i + 1 === n ? 'jetzt' : ''}">${i + 1 < n ? '✓' : `${i + 1}.`} ${t}</span>`).join('<span class="pfeil">›</span>')}</div>`;
 }
 
 // Beim ersten Mal fragen, welche Dünger vorhanden sind
@@ -475,7 +507,8 @@ function tabHeute(grow) {
       <p class="klein">${esc(P.erdeVon(grow).name === P.ERDEN.unbekannt.name ? 'Die Erde' : P.erdeVon(grow).name)} ist vorgedüngt, meist reicht Wasser mit pH 6,2–6,5. Werden die Blätter hell, den Haken in der Blau-Spalte setzen, dann wird beim Gießen schwach Blau mit eingetragen. Umtopfen in den Endtopf, wenn die Wurzeln 3–4 Tage unten sichtbar sind.</p>
       ${heuteGegossen()}</div>`;
   } else if (s.zustand === 'ernte') {
-    status = `<div class="karte"><div class="phase">Ernte &amp; Curing</div><p>Die geplante Blütezeit ist vorbei (Ernte ca. ${P.datumDe(P.isoAus(e.ernte))}). Jetzt ernten, trocknen und im Glas reifen lassen (Curing, etwa 3–6 Wochen).</p></div>`;
+    status = `<div class="karte"><div class="phase">Ernte &amp; Curing</div><p>Die geplante Blütezeit ist vorbei (Ernte ca. ${P.datumDe(P.isoAus(e.ernte))}). Jetzt ernten, trocknen und im Glas reifen lassen (Curing, etwa 3–6 Wochen).</p>
+      <p class="klein">Nach dem Trocknen: <button class="link-knopf" data-tab="grow">Ertrag und Bewertung eintragen</button></p></div>`;
   } else {
     const ph = s.phase;
     const k = ph.proKanne;
@@ -504,19 +537,19 @@ function tabHeute(grow) {
         ${ph.calcium ? dose(caName(ph.calcium), k.calcium, pl.calcium, 'ca') : ''}
         ${k.bittersalz ? dose('Bittersalz', k.bittersalz, pl.bittersalz, 'mg') : ''}
       </div>
-      ${ph.loesung.istGabe ? `<div class="knopfreihe" style="margin-top:4px">${mengenWahl(grow)}</div>
+      ${heuteGegossen()}
+      ${letzteHtml}
+      ${ph.loesung.istGabe ? `<div class="knopfreihe" style="margin-top:8px">${mengenWahl(grow)}</div>
       <p class="klein">Mehr bei hungrigen Pflanzen (untere Blätter werden früh hell), weniger bei braunen Blattspitzen.</p>` : ''}
       ${geschaetzt.length ? `<p class="klein">Geschätzt, weil noch nicht gemeldet: ${geschaetzt.join(' und ')}.</p>` : ''}
       ${leerKnoepfe(ph)}
       ${P.erdeHinweis(grow) ? `<p class="hinweis klein">${esc(P.erdeHinweis(grow))}</p>` : ''}
       ${lichtHeute(grow)}
-      ${letzteHtml}
-      <p class="klein">Ein Datum stimmt nicht? <button class="link-knopf" data-tab="grow">Daten ändern</button></p>
-      ${heuteGegossen()}
     </div>` + mischAnleitung(grow, ph);
   }
   const tipp = P.duengerTipp(z.grundwerte, z.wasser);
-  return h + (z.leerMeldung ? `<div class="hinweis">${esc(z.leerMeldung)}</div>` : '') + meldeKarte(grow) + status
+  return h + (z.leerMeldung ? `<div class="hinweis">${esc(z.leerMeldung)}</div>` : '') + meldeKarte(grow, 'oben') + status
+    + meldeKarte(grow, 'unten')
     + (tipp ? `<p class="klein tipp">💡 ${esc(tipp)}</p>` : '');
 }
 
@@ -557,8 +590,19 @@ function mischAnleitung(grow, ph) {
   if (k.calcium) schritte.push(`<b class="t-ca">${zahl(k.calcium)} ml ${ca}</b> dazugeben und umrühren.`);
   const mgHinweis = ph.loesung.mgKnapp ? `<p class="hinweis klein">Dein Wasser hat wenig Magnesium (in der Lösung nur ca. ${ph.loesung.mg} mg/l). Mit Bittersalz könnte die App das ausgleichen. Hast du welches, setz unter Einstellungen → Dünger den Haken.</p>` : '';
   schritte.push(`EC und pH messen.${ph.loesung.istGabe ? ` Erwartet: EC ca. ${zahl(ph.loesung.ecErwartet)}.` : ''}${mw ? ` Zuletzt gemessen in dieser Woche: EC ${zahl(mw.ec) || '–'}, pH ${zahl(mw.ph) || '–'}.` : ''}`);
-  schritte.push('Liegt der pH über 6,5, mit pH-Minus auf 6,2–6,5 senken, umrühren, nachmessen.');
-  return `<div class="karte"><h2 style="margin-top:0">Mischanleitung</h2>
+  const vor = P.phVorschlag(z.messwerte._ph, phGruppe(wocheHeute(grow)), Number(grow.kanne) || 5);
+  let phSchritt = 'Liegt der pH über 6,5, mit pH-Minus auf 6,2–6,5 senken, umrühren, nachmessen.';
+  if (vor && vor.tropfen === 0) phSchritt += ` <span class="phhilfe">Erfahrungswert: Nach dem Mischen lag dein pH zuletzt bei etwa ${zahl(Math.round(vor.phVor * 10) / 10)}, meist ist kein pH-Minus nötig.</span>`;
+  else if (vor && vor.tropfen) phSchritt += ` <span class="phhilfe">Erfahrungswert aus deinen letzten ${vor.anzahl} Messungen: etwa <b>${vor.tropfen} Tropfen</b> für ${kanne} L. Trotzdem erst mit weniger anfangen und messen, Pipette und Tropfengröße machen viel aus.</span>`;
+  else phSchritt += ' <span class="klein">Trag beim Messen „pH nach dem Mischen“, die Tropfen und „pH danach“ ein, dann schlägt die App nach zwei, drei Mal vor, wie viele Tropfen du ungefähr brauchst.</span>';
+  schritte.push(phSchritt);
+  const leitung = P.leitungsAnteil(z.wasser);
+  if (leitung < 1) {
+    const lL = Math.round((Number(grow.kanne) || 5) * leitung * 10) / 10;
+    schritte[0] = `${zahl(lL)} L Leitungswasser und ${zahl(Math.round(((Number(grow.kanne) || 5) - lL) * 10) / 10)} L Osmose-, Regen- oder destilliertes Wasser in die Kanne.`;
+  }
+  if (z.mischZu) return `<div class="karte klappkarte"><button class="klappkopf" data-aktion="misch-klappen"><span>Mischanleitung</span><span>▸ anzeigen</span></button></div>`;
+  return `<div class="karte klappkarte"><button class="klappkopf" data-aktion="misch-klappen"><span>Mischanleitung</span><span>▾ einklappen</span></button>
     <ol class="schritte">${schritte.map((x) => `<li>${x}</li>`).join('')}</ol>${mgHinweis}
     <p class="klein"><button class="link-knopf" data-tab="anleitung">So setzt du die Stammlösungen an</button></p>
     <p class="klein">${esc(ph.hinweis)} ${esc(P.phHinweis(z.wasser && z.wasser.kh).replace(/^pH erst messen[^.]*\. Liegt er über 6,5, mit pH-Minus auf 6,2–6,5 senken\.\s*/, ''))}</p>
@@ -575,22 +619,28 @@ function heuteGegossen() {
 }
 
 // Meilensteine: alle Knöpfe sichtbar, klickbar erst nach dem vorigen Schritt.
-function meldeKarte(grow) {
+function meldeKarte(grow, wo = 'oben') {
   const schritte = [['umtopf', 'In den Endtopf umgetopft', (d) => `Umgetopft am ${P.datumDe(d)}`]];
   if (grow.typ !== 'auto') schritte.push(['umstellung', 'Licht von 18/6 auf 12/12 umgestellt', (d) => `Licht seit ${P.datumDe(d)} auf 12/12`]);
   schritte.push(['bluete', 'Erste Blütenansätze gesehen', (d) => `Blütewoche 1 ab ${P.wochentag(d)} ${P.datumDe(d)}`]);
+  // oben: der nächste fällige Schritt bzw. der Blütestart; unten: alles andere
   let frei = true;
   const zeilen = schritte.map(([f, knopf, fertig]) => {
-    if (grow[f]) return `<div class="meilenstein erledigt">✓ ${esc(fertig(grow[f]))} <button class="link-knopf klein" data-aktion="datum-aendern" data-feld="${f}">ändern</button> <button class="link-knopf klein" data-aktion="melden-weg" data-feld="${f}">rückgängig</button></div>`;
+    if (grow[f]) {
+      const blueteTag = f === 'bluete' ? P.tagAus(heute()) - P.tagAus(grow[f]) + 1 : 0;
+      return { oben: f === 'bluete', html: `<div class="meilenstein erledigt">✓ ${esc(fertig(grow[f]))}${blueteTag > 0 ? ` · <b>Blütetag ${blueteTag}</b>` : ''} <button class="link-knopf klein" data-aktion="datum-aendern" data-feld="${f}">ändern</button> <button class="link-knopf klein" data-aktion="melden-weg" data-feld="${f}">rückgängig</button></div>` };
+    }
     const aktiv = frei; frei = false;
     let info = '';
     if (aktiv && f === 'bluete') {
       const ab = bluetestart(grow);
       info = `<span class="klein">Blütewoche 1 beginnt dann am ${P.wochentag(ab)} ${P.datumDe(ab)}.</span>`;
     }
-    return `<div class="meilenstein"><button data-aktion="melden" data-feld="${f}" ${aktiv ? '' : 'disabled'}>${knopf}</button>${info}</div>`;
-  }).join('');
-  return `<div class="karte fortschritt">${zeilen}</div>`;
+    return { oben: aktiv, html: `<div class="meilenstein"><button data-aktion="melden" data-feld="${f}" ${aktiv ? '' : 'disabled'}>${knopf}</button>${info}</div>` };
+  });
+  const teil = zeilen.filter((x) => (wo === 'oben' ? x.oben : !x.oben)).map((x) => x.html).join('');
+  if (!teil) return wo === 'unten' ? `<p class="klein">Ein Datum stimmt nicht? <button class="link-knopf" data-tab="grow">Daten ändern</button></p>` : '';
+  return `<div class="karte fortschritt">${teil}${wo === 'unten' ? `<p class="klein" style="margin:6px 0 0">Ein Datum stimmt nicht? <button class="link-knopf" data-tab="grow">Daten ändern</button></p>` : ''}</div>`;
 }
 
 const kurz = (iso) => P.datumDe(iso).slice(0, 6);
@@ -639,49 +689,72 @@ function planTabelle(grow, p, t, nurAktuell = false) {
   const sp = mitBitter ? 7 : 6;
   const bitterZelle = (x) => (mitBitter ? `<td class="zahl c-mg">${v(x)}</td>` : '');
   const gaben = (von, bis) => z.eintraege
-    .filter((x) => { const d = P.tagAus(x.datum); return x.art !== 'ereignis' && d >= von && d <= bis; })
+    .filter((x) => { const d = P.tagAus(x.datum); return istGabe(x) && d >= von && d <= bis; })
     .sort((a, b2) => (a.datum || '').localeCompare(b2.datum || '') || (a.gespeichert || 0) - (b2.gespeichert || 0))
     .map((x) => `<tr class="gabe"><td colspan="${sp}">
         <span>↳ ${P.datumDe(x.datum).slice(0, 6)} gegossen: ${esc(eintragKurz(x))}${x.prozent && x.prozent !== 100 ? ` (${x.prozent} %)` : ''}</span>
         <button class="weg" data-aktion="gabe-weg" data-id="${esc(x.id)}" aria-label="Eintrag löschen" title="Eintrag löschen">✕</button>
       </td></tr>`).join('');
-  const knopf = (von, bis, name) => `${gemessen(name)}<span class="knoepfe"><button class="mini" data-aktion="giessen" data-von="${von}" data-bis="${bis}">Gießen</button><button class="mini zweit-mini" data-aktion="messen" data-woche="${esc(name)}">Messen</button></span>`;
+  const knopf = (von, bis, name) => `${gemessen(name)}<span class="knoepfe"><button class="mini" data-aktion="giessen" data-von="${von}" data-bis="${bis}">Gießen</button><button class="mini zweit-mini" data-aktion="messen" data-woche="${esc(name)}">Messen</button><button class="mini zweit-mini" data-aktion="notiz" data-woche="${esc(name)}" data-von="${von}">Notiz</button></span>`;
   const messZeile = (name, istGabe) => {
     const mw = messwert(grow, name);
     let html = '';
     if (z.messOffen === name) {
       html = `<tr class="messform"><td colspan="${sp}"><form data-form="messen" id="messform" data-woche="${esc(name)}">
-        <span class="klein">Gemessen ${esc(P.anzeige(name))}:</span>
-        <input name="ec" inputmode="decimal" placeholder="EC" value="${esc(zahl(mw && mw.ec))}">
-        <input name="ph" inputmode="decimal" placeholder="pH" value="${esc(zahl(mw && mw.ph))}">
+        <span class="klein">Gemessen ${esc(P.anzeige(name))} (alles freiwillig):</span>
+        <div class="messfelder">
+          <label>EC<input name="ec" inputmode="decimal" placeholder="z. B. 1,4" value="${esc(zahl(mw && mw.ec))}"></label>
+          <label>pH nach dem Mischen<input name="phVor" inputmode="decimal" placeholder="z. B. 6,9" value="${esc(zahl(mw && mw.phVor))}"></label>
+          <label>Tropfen pH-Minus<input name="tropfen" inputmode="numeric" placeholder="z. B. 15" value="${esc(zahl(mw && mw.tropfen))}"></label>
+          <label>pH danach<input name="ph" inputmode="decimal" placeholder="z. B. 6,4" value="${esc(zahl(mw && mw.ph))}"></label>
+        </div>
+        <p class="klein">Aus „pH nach dem Mischen“, den Tropfen und „pH danach“ lernt die App, wie viele Tropfen du ungefähr brauchst.</p>
+        <button type="submit" class="mini">Speichern</button></form></td></tr>`;
+    }
+    if (z.notizOffen === name) {
+      html += `<tr class="messform"><td colspan="${sp}"><form data-form="notiz" id="notizform" data-woche="${esc(name)}">
+        <span class="klein">Notiz ${esc(P.anzeige(name))}:</span>
+        <textarea name="text" rows="2" placeholder="z. B. gelbe Blattspitzen, getoppt, Ventilator stärker"></textarea>
         <button type="submit" class="mini">Speichern</button></form></td></tr>`;
     }
     return html;
   };
   const gemessen = (name) => {
     const mw = messwert(grow, name);
-    return mw ? `<span class="gemessen" title="gemessen am ${P.datumDe(mw.datum)} bei ${mw.prozent} %">gemessen: EC ${zahl(mw.ec) || '–'} · pH ${zahl(mw.ph) || '–'}</span>` : '';
+    return mw ? `<span class="gemessen" title="gemessen am ${P.datumDe(mw.datum)} bei ${mw.prozent} %">gemessen: EC ${zahl(mw.ec) || '–'} · pH ${mw.phVor ? `${zahl(mw.phVor)} → ` : ''}${zahl(mw.ph) || '–'}${mw.tropfen ? ` (${zahl(mw.tropfen)} Tr.)` : ''}</span>` : '';
   };
+  const notizen = (name) => z.eintraege.filter((x) => x.art === 'notiz' && x.woche === name)
+    .sort((a, b2) => (a.datum || '').localeCompare(b2.datum || ''))
+    .map((x) => `<tr class="gabe notizzeile"><td colspan="${sp}"><span>📝 ${P.datumDe(x.datum).slice(0, 6)}: ${esc(x.text)}</span>
+      <button class="weg" data-aktion="gabe-weg" data-id="${esc(x.id)}" aria-label="Notiz löschen" title="Notiz löschen">✕</button></td></tr>`).join('');
   let zeilen = '';
   if (e.u > e.start && (!nurAktuell || t < e.u)) {
     zeilen += `<tr class="${t < e.u ? 'aktuell' : ''}">
       <td>Sämling / Steckling (Zwischentopf)<br><span class="klein">${kurz(P.isoAus(e.start))} – ${kurz(P.isoAus(e.u - 1))}${e.uGeschaetzt ? ' (offen)' : ''}</span><br>${knopf(e.start, e.u - 1, 'Anzucht')}</td>
       <td class="zahl c-blau"><label class="haken" title="Beim Gießen in der Anzucht Blau mitgeben"><input type="checkbox" data-aktion="anzucht-blau" ${z.anzuchtBlau ? 'checked' : ''}>${zahl(anzuchtBlauMl(grow))} ml</label></td><td class="zahl c-rot">–</td><td class="zahl c-mkp">–</td><td class="zahl c-ca">–</td>${bitterZelle(0)}<td class="zahl">–</td></tr>`
-      + messZeile('Anzucht') + gaben(e.start, e.u - 1);
+      + messZeile('Anzucht') + gaben(e.start, e.u - 1) + notizen('Anzucht');
   }
-  zeilen += P.wochen(p).filter((w) => !nurAktuell || (t >= w.von && t <= w.bis)).map((w) => {
+  const alleWochen = P.wochen(p);
+  const vergangen = nurAktuell ? [] : alleWochen.filter((w) => w.bis < t);
+  const zeigeVergangen = z.planAlle || vergangen.length === 0;
+  if (!nurAktuell && vergangen.length && !zeigeVergangen) {
+    zeilen = `<tr class="klapp"><td colspan="${sp}"><button class="link-knopf" data-aktion="plan-alle">▸ ${vergangen.length + (e.u > e.start && t >= e.u ? 1 : 0)} vergangene ${vergangen.length === 1 ? 'Woche' : 'Wochen'} anzeigen</button></td></tr>`;
+  } else if (!nurAktuell && vergangen.length) {
+    zeilen = `<tr class="klapp"><td colspan="${sp}"><button class="link-knopf" data-aktion="plan-alle">▾ Vergangene Wochen ausblenden</button></td></tr>` + zeilen;
+  }
+  zeilen += alleWochen.filter((w) => (nurAktuell ? (t >= w.von && t <= w.bis) : (zeigeVergangen || w.bis >= t))).map((w) => {
     const aktuell = t >= w.von && t <= w.bis;
     const tage = w.bis - w.von + 1;
     return `<tr class="${aktuell ? 'aktuell' : ''}">
       <td>${esc(P.anzeige(w.name))}<br><span class="klein">${kurz(w.vonIso)} – ${kurz(w.bisIso)}${tage < 7 ? ` (${tage} Tag${tage === 1 ? '' : 'e'})` : ''}</span><br>${knopf(w.von, w.bis, w.name)}</td>
       <td class="zahl c-blau">${v(w.proKanne.blau)}</td><td class="zahl c-rot">${v(w.proKanne.rot)}</td>
       <td class="zahl c-mkp">${v(w.proKanne.mkp)}</td><td class="zahl c-ca">${v(w.proKanne.calcium)}</td>${bitterZelle(w.proKanne.bittersalz)}
-      <td class="zahl">${w.phase.loesung.istGabe ? zahl(w.phase.loesung.ecErwartet) : '–'}</td></tr>` + messZeile(w.name) + gaben(w.von, w.bis);
+      <td class="zahl">${w.phase.loesung.istGabe ? zahl(w.phase.loesung.ecErwartet) : '–'}</td></tr>` + messZeile(w.name) + gaben(w.von, w.bis) + notizen(w.name);
   }).join('');
   if (!nurAktuell) {
     // Einträge, die in keiner Woche mehr liegen (z. B. nach geänderten Daten), nicht verschwinden lassen
     const bereiche = [[e.start, e.u - 1], ...P.wochen(p).map((w) => [w.von, w.bis])];
-    const rest = z.eintraege.filter((x) => x.art !== 'ereignis' && !bereiche.some(([a2, b2]) => { const d = P.tagAus(x.datum); return d >= a2 && d <= b2; }));
+    const rest = z.eintraege.filter((x) => istGabe(x) && !bereiche.some(([a2, b2]) => { const d = P.tagAus(x.datum); return d >= a2 && d <= b2; }));
     if (rest.length) {
       zeilen += `<tr><td colspan="${sp}" class="klein"><b>Weitere Einträge</b> (außerhalb der jetzigen Wochen)</td></tr>` + rest.map((x) => `<tr class="gabe"><td colspan="${sp}">
         <span>↳ ${P.datumDe(x.datum).slice(0, 6)} gegossen: ${esc(eintragKurz(x))}</span>
@@ -692,6 +765,9 @@ function planTabelle(grow, p, t, nurAktuell = false) {
       <thead><tr><th>Woche</th><th class="zahl c-blau">Blau</th><th class="zahl c-rot">Rot</th><th class="zahl c-mkp">MKP</th><th class="zahl c-ca">${mitBitter ? ca.replace('Calcinit', 'Calci-<br>nit').replace('CalMag', 'Cal-<br>Mag') : ca}</th>${mitBitter ? '<th class="zahl c-mg">Bitter-<br>salz</th>' : ''}<th class="zahl">EC ca.</th></tr></thead>
       <tbody>${zeilen}</tbody></table></div>`;
 }
+
+// Gruppe für die pH-Hilfe: mit Blau (vegetativ) oder mit Rot/MKP (Vorblüte und Blüte)
+function phGruppe(name) { return /^(Blüte|Wachstum Stretch)/.test(name || '') ? 'bluete' : 'veg'; }
 
 // Messwerte gelten je Typ und Woche, über alle Grows hinweg (gleiche Stammlösungen, gleiches Wasser)
 function messKey(grow, name) { return `${grow.typ === 'auto' ? 'auto' : 'photo'}|${name}`; }
@@ -779,6 +855,12 @@ function tabProtokoll(grow) {
   }
   const sortiert = [...z.eintraege].sort((a, b2) => (b2.datum || '').localeCompare(a.datum || '') || (b2.gespeichert || 0) - (a.gespeichert || 0));
   const liste = sortiert.map((e) => {
+    if (e.art === 'notiz') {
+      return `<div class="eintrag ereignis">
+        <div><span class="datum">${P.datumDe(e.datum)}</span> <span class="klein">📝 ${esc(P.anzeige(e.woche || ''))}: ${esc(e.text)}</span></div>
+        <div><button class="weg" data-aktion="gabe-weg" data-id="${esc(e.id)}" aria-label="Notiz löschen">✕</button></div>
+      </div>`;
+    }
     if (e.art === 'ereignis') {
       return `<div class="eintrag ereignis">
         <div><span class="datum">${P.datumDe(e.datum)}</span> <span class="klein">${esc(e.text)}</span></div>
@@ -797,7 +879,47 @@ function tabProtokoll(grow) {
   }).join('');
   return formular + `<div class="karte"><h1>Protokoll</h1>
     <p class="klein">Hier steht alles, was du gemacht hast: Gießen aus dem Plan oder unter Heute, gemeldete Schritte und geänderte Düngermengen. Bei Gaben kannst du mit „Ändern“ Liter, EC, pH und eine Notiz ergänzen.</p>
-    ${liste || '<p class="klein">Noch nichts gegossen.</p>'}</div>`;
+    ${liste || '<p class="klein">Noch nichts gegossen.</p>'}</div>` + verlaufKarte(grow) + erntenKarte();
+}
+
+// Verlauf der gemessenen Werte über die Wochen (EC und pH) als kleines Diagramm
+function verlaufKarte(grow) {
+  const t = P.tagAus(heute());
+  const p = P.plan(grow, z.grundwerte, z.wasser, t);
+  if (!p) return '';
+  const namen = (p.eckdaten.u > p.eckdaten.start ? ['Anzucht'] : []).concat(P.wochen(p).map((w) => w.name));
+  const punkte = namen.map((n) => ({ n, m: messwert(grow, n) })).filter((x) => x.m && (x.m.ec || x.m.ph || x.m.phVor));
+  if (punkte.length < 2) return `<div class="karte"><h2 style="margin-top:0">Verlauf</h2><p class="klein">Sobald du in mindestens zwei Wochen gemessen hast, siehst du hier EC und pH als Kurve.</p></div>`;
+  const kurve = (titel, reihen, min, max, schritt) => {
+    const B = 600, H = 150, l = 40, r = 26, o = 10, u = 26;
+    const x = (i) => l + (punkte.length === 1 ? 0 : (i * (B - l - r)) / (punkte.length - 1));
+    const y = (v) => o + (1 - (v - min) / (max - min)) * (H - o - u);
+    let gitter = '';
+    for (let v = min; v <= max + 1e-9; v += schritt) gitter += `<line x1="${l}" x2="${B - r}" y1="${y(v)}" y2="${y(v)}" class="gitter"/><text x="${l - 6}" y="${y(v) + 4}" class="achse" text-anchor="end">${zahl(Math.round(v * 10) / 10)}</text>`;
+    const beschr = punkte.map((pt, i) => `<text x="${x(i)}" y="${H - 6}" class="achse" text-anchor="middle">${esc(P.anzeige(pt.n).replace('Vorblüte / Stretch', 'Str.').replace('Vegetativ', 'Veg.').replace('Sämling / Steckling', 'Säml.').replace('Blüte W', 'B'))}</text>`).join('');
+    const linien = reihen.map((rh) => {
+      const pts = punkte.map((pt, i) => (pt.m[rh.feld] ? [x(i), y(Math.min(max, Math.max(min, pt.m[rh.feld])))] : null));
+      const d = pts.filter(Boolean).map((q2, i) => `${i ? 'L' : 'M'}${q2[0].toFixed(1)},${q2[1].toFixed(1)}`).join(' ');
+      return `<path d="${d}" class="linie ${rh.klasse}"/>` + pts.filter(Boolean).map((q2) => `<circle cx="${q2[0]}" cy="${q2[1]}" r="3.5" class="punkt ${rh.klasse}"/>`).join('');
+    }).join('');
+    return `<h3>${titel}</h3><svg viewBox="0 0 ${B} ${H}" class="verlauf" role="img" aria-label="${titel}">${gitter}${linien}${beschr}</svg>`;
+  };
+  const mitVor = punkte.some((pt) => pt.m.phVor);
+  return `<div class="karte"><h2 style="margin-top:0">Verlauf</h2>
+    ${kurve('EC', [{ feld: 'ec', klasse: 'ec' }], 0, 2.5, 0.5)}
+    ${kurve('pH', [{ feld: 'ph', klasse: 'ph' }].concat(mitVor ? [{ feld: 'phVor', klasse: 'phvor' }] : []), 5.5, 7.5, 0.5)}
+    <p class="klein"><span class="legende ph"></span> pH zum Gießen${mitVor ? ' · <span class="legende phvor"></span> pH nach dem Mischen (vor pH-Minus)' : ''}. Ziel: 6,2–6,5.</p>
+  </div>`;
+}
+
+// Alle Ernten im Überblick, um Grows zu vergleichen
+function erntenKarte() {
+  const liste = z.grows.filter((g) => g.ernteDaten && (g.ernteDaten.gramm || g.ernteDaten.sterne || g.ernteDaten.notiz));
+  if (!liste.length) return '';
+  return `<div class="karte"><h2 style="margin-top:0">Deine Ernten</h2>
+    <div class="tabelle-huelle"><table><thead><tr><th>Grow</th><th>Erde</th><th class="zahl">Ertrag</th><th>Bewertung</th></tr></thead><tbody>
+    ${liste.map((g) => `<tr><td>${esc(g.name || '')}<br><span class="klein">${g.ernteDaten.datum ? P.datumDe(g.ernteDaten.datum) : ''}</span></td><td class="klein">${esc(P.erdeVon(g).name)}</td><td class="zahl">${g.ernteDaten.gramm ? `${zahl(g.ernteDaten.gramm)} g` : '–'}</td><td>${g.ernteDaten.sterne ? '★'.repeat(g.ernteDaten.sterne) : '–'}${g.ernteDaten.notiz ? `<br><span class="klein">${esc(g.ernteDaten.notiz)}</span>` : ''}</td></tr>`).join('')}
+    </tbody></table></div></div>`;
 }
 
 // Neuer Grow: erst fragen, ob er schon läuft, dann nur die nötigen Daten
@@ -859,7 +981,15 @@ function growFormular(g, neu) {
       <div><label for="kanne">Kannengröße (L)</label><input id="kanne" name="kanne" inputmode="decimal" value="${esc(zahl(g.kanne || 5))}"></div>
     </div>
 
-    ${neu ? '' : `<label class="check"><input type="checkbox" name="abgeschlossen" ${g.abgeschlossen ? 'checked' : ''}>Abgeschlossen (geerntet)</label>`}
+    ${neu ? '' : `<label class="check"><input type="checkbox" name="abgeschlossen" ${g.abgeschlossen ? 'checked' : ''}>Abgeschlossen (geerntet)</label>
+    <details class="ernte" ${g.abgeschlossen || (g.ernteDaten && g.ernteDaten.gramm) ? 'open' : ''}><summary>Ernte eintragen</summary>
+      <div class="raster">
+        <div><label for="ernteDatum">Erntetag</label><input id="ernteDatum" name="ernteDatum" type="date" value="${esc((g.ernteDaten && g.ernteDaten.datum) || '')}"></div>
+        <div><label for="ernteGramm">Ertrag getrocknet (g)</label><input id="ernteGramm" name="ernteGramm" inputmode="decimal" value="${esc(zahl(g.ernteDaten && g.ernteDaten.gramm))}"></div>
+        <div><label for="ernteSterne">Bewertung</label><select id="ernteSterne" name="ernteSterne"><option value="">–</option>${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${g.ernteDaten && Number(g.ernteDaten.sterne) === n ? 'selected' : ''}>${'★'.repeat(n)}${'☆'.repeat(5 - n)}</option>`).join('')}</select></div>
+      </div>
+      <label for="ernteNotiz">Notiz zur Ernte</label><textarea id="ernteNotiz" name="ernteNotiz" rows="2" placeholder="z. B. Geschmack, Wirkung, was du nächstes Mal anders machst">${esc((g.ernteDaten && g.ernteDaten.notiz) || '')}</textarea>
+    </details>`}
     <div class="knopfreihe">
       <button type="submit">${neu ? 'Grow anlegen' : 'Speichern'}</button>${!neu && z.growMeldung ? `<span class="speicherstatus ${z.growMeldung.gut ? 'gut' : 'offen'}">${esc(z.growMeldung.text)}</span>` : ''}
       ${neu && z.grows.length ? '<button type="button" class="zweit" data-aktion="abbrechen-neu">Abbrechen</button>' : ''}
@@ -868,7 +998,7 @@ function growFormular(g, neu) {
   </form>`;
 }
 
-function tabWasser() {
+function tabWasser(einrichtung = false) {
   const w = z.wasser || {};
   const ww = P.wasserWirksam(z.wasser);
   // Solange etwas eingetippt und noch nicht gespeichert ist, zeigt das Formular den Entwurf, nicht den Stand vom Server
@@ -895,13 +1025,29 @@ function tabWasser() {
       ${f('ph', 'pH-Wert', w.ph)}${f('stand', 'Jahr der Analyse (freiwillig)', w.stand ? String(w.stand).slice(0, 4) : '')}
     </div>
     <p class="klein">Keine Karbonathärte angegeben? Säurekapazität bis pH 4,3 (mmol/l) × 2,8 = °dH. Oder Hydrogencarbonat (mg/l) ÷ 21,8 = °dH.</p>
+    ${haerteKarte(w, ent)}
     <div class="knopfreihe"><button type="submit">Wasserwerte speichern</button>${statusZeile}</div>
   </form>
-  <div class="karte"><h2 style="margin-top:0">Was das für die Düngung heißt</h2>
+  ${einrichtung ? '' : `<div class="karte"><h2 style="margin-top:0">Was das für die Düngung heißt</h2>
     <p>Calcinit wird so dosiert, dass Wasser plus Calcinit das Calcium-Ziel der Phase erreicht. Mit ${ww.eigen ? 'deinen Werten' : 'der Annahme'} (${zahl(ww.ca)} mg/l Calcium), bei voller Menge:</p>
     <div class="tabelle-huelle"><table><thead><tr><th>Phase (Photoperiode)</th><th class="zahl">Ca-Ziel</th><th class="zahl">Calcinit</th></tr></thead><tbody>${vorschau}</tbody></table></div>
     <p class="klein">${esc(P.phHinweis(ww.kh))}</p>
-  </div>`;
+  </div>`}`;
+}
+
+// Härte einordnen und Verschnitt mit Osmose-/Regenwasser anbieten
+function haerteKarte(w, ent) {
+  const h = P.haerte(w);
+  const anteilWert = ent && ent.anteil !== undefined ? ent.anteil : (w.anteil || 100);
+  const anteilFeld = `<label for="anteil">Anteil Leitungswasser in der Kanne</label>
+    <select id="anteil" name="anteil">${[100, 90, 80, 75, 70, 60, 50, 40, 30, 25, 20].map((a) => `<option value="${a}" ${Number(anteilWert) === a ? 'selected' : ''}>${a === 100 ? '100 % (nur Leitungswasser)' : `${a} % Leitungswasser, ${100 - a} % Osmose-/Regen-/destilliertes Wasser`}</option>`).join('')}</select>
+    <p class="klein">Die App rechnet dann mit dem Mischwasser und schreibt die Literangaben in die Mischanleitung.</p>`;
+  if (!h) return anteilFeld;
+  const vorschlag = h.verschnitt < 100 ? `<p><b>Empfehlung:</b> ${h.verschnitt} % Leitungswasser, ${100 - h.verschnitt} % Osmose-, Regen- oder destilliertes Wasser. Bei 5 L also ${zahl(Math.round(h.verschnitt * 5 / 10) / 10)} L Leitungswasser und ${zahl(Math.round((100 - h.verschnitt) * 5 / 10) / 10)} L anderes Wasser.</p>` : '';
+  return `<div class="haerte ${h.stufe === 'sehr hart' ? 'warnung' : ''}">
+      <p><b>Dein Wasser: ${zahl(h.gh)} °dH Gesamthärte (${h.stufe})</b>${h.kh != null ? `, Karbonathärte ${zahl(h.kh)} °dH` : ''}. ${h.text}</p>
+      ${vorschlag}
+    </div>${anteilFeld}`;
 }
 
 // ---------- Licht ----------
@@ -1083,7 +1229,10 @@ function tabNutzer() {
       <div><span class="datum">${esc(g.email)}</span> <span class="klein">gesperrt am ${datum(g.zeit)}</span></div>
       <div><button class="mini zweit-mini" data-aktion="entsperren" data-email="${esc(g.email)}">Entsperren</button></div>
     </div>`).join('');
-  return `<div class="karte"><h2 style="margin-top:0">Offene Anfragen</h2>
+  return `<div class="karte"><h2 style="margin-top:0">Neue Nutzer</h2>
+      <label class="check"><input type="checkbox" data-aktion="auto-freigabe" ${z.autoFreigabe ? 'checked' : ''}> Neue Nutzer automatisch freischalten</label>
+      <p class="klein">${z.autoFreigabe ? 'An: Jeder mit bestätigter E-Mail-Adresse oder Google-Konto kann die App sofort nutzen. Sperren geht weiterhin.' : 'Aus: Neue Nutzer landen unter „Offene Anfragen“ und warten auf deine Freischaltung.'} Jeder sieht immer nur seine eigenen Daten.</p></div>
+    <div class="karte"><h2 style="margin-top:0">Offene Anfragen</h2>
       ${anfragen || '<p class="klein">Keine offenen Anfragen.</p>'}</div>
     <div class="karte"><h2 style="margin-top:0">Freigeschaltet</h2>
       ${freigaben || '<p class="klein">Außer dir ist noch niemand freigeschaltet.</p>'}
@@ -1381,6 +1530,10 @@ appEl.addEventListener('submit', async (ev) => {
       startProzent: Number(alt.startProzent ?? 100),
       kanne: zahlAus(fd.get('kanne')) || 5,
       abgeschlossen: neu ? false : fd.get('abgeschlossen') === 'on',
+      ...(neu ? {} : { ernteDaten: {
+        datum: fd.get('ernteDatum') || '', gramm: zahlAus(fd.get('ernteGramm')),
+        sterne: Number(fd.get('ernteSterne')) || null, notiz: (fd.get('ernteNotiz') || '').trim(),
+      } }),
     };
     if (neu) delete grow.id;
     // Daten ordnen: die Blütenansätze sind maßgeblich, frühere Daten werden angepasst
@@ -1452,14 +1605,27 @@ appEl.addEventListener('submit', async (ev) => {
   if (form.id === 'messform') {
     const grow = aktuellerGrow();
     const name = form.dataset.woche;
-    const ec = zahlAus(fd.get('ec')), ph = zahlAus(fd.get('ph'));
+    const ec = zahlAus(fd.get('ec')), ph = zahlAus(fd.get('ph')), phVor = zahlAus(fd.get('phVor')), tropfen = zahlAus(fd.get('tropfen'));
     const neu = { ...z.messwerte };
-    if (ec === null && ph === null) delete neu[messKey(grow, name)];
-    else neu[messKey(grow, name)] = { ec, ph, datum: heute(), prozent: Number(grow.startProzent ?? 100), wasserEc: P.wasserWirksam(z.wasser).ec };
+    if (ec === null && ph === null && phVor === null) delete neu[messKey(grow, name)];
+    else neu[messKey(grow, name)] = { ec, ph, phVor, tropfen, datum: heute(), prozent: Number(grow.startProzent ?? 100), wasserEc: P.wasserWirksam(z.wasser).ec };
+    // Für die pH-Hilfe merken (die letzten 30 Messungen)
+    if (phVor !== null) {
+      const gruppe = phGruppe(name);
+      neu._ph = [...(z.messwerte._ph || []), { datum: heute(), gruppe, liter: Number(grow.kanne) || 5, phVor, tropfen: tropfen || 0, phNach: ph }].slice(-30);
+    }
     z.store.saveMesswerte(neu);
     // Messung auch im Protokoll festhalten
-    if (ec !== null || ph !== null) ereignis(grow, `Gemessen in ${P.anzeige(name)}: ${[ec !== null ? `EC ${zahl(ec)}` : '', ph !== null ? `pH ${zahl(ph)}` : ''].filter(Boolean).join(' · ')}`);
+    const teile = [ec !== null ? `EC ${zahl(ec)}` : '', phVor !== null ? `pH nach dem Mischen ${zahl(phVor)}` : '', tropfen ? `${zahl(tropfen)} Tropfen pH-Minus` : '', ph !== null ? `pH ${phVor !== null ? 'danach ' : ''}${zahl(ph)}` : ''].filter(Boolean);
+    if (teile.length) ereignis(grow, `Gemessen in ${P.anzeige(name)}: ${teile.join(' · ')}`);
     z.messOffen = null;
+    render(true); return;
+  }
+  if (form.id === 'notizform') {
+    const grow = aktuellerGrow();
+    const text = (fd.get('text') || '').trim();
+    if (grow && text) z.store.saveEintrag(grow.id, { art: 'notiz', woche: form.dataset.woche, text, datum: heute(), gespeichert: Date.now() });
+    z.notizOffen = null;
     render(true); return;
   }
   if (form.id === 'meldeform') {
@@ -1505,6 +1671,7 @@ appEl.addEventListener('submit', async (ev) => {
       ec: us === null ? null : Math.round(us) / 1000,
       kh: zahlAus(fd.get('kh')), ph: zahlAus(fd.get('ph')),
       stand: ((fd.get('stand') || '').match(/\d{4}/) || [''])[0],
+      anteil: Number(fd.get('anteil')) || 100,
     });
     z.wasserEntwurf = null;
     z.wasserStatus = 'speichert';
@@ -1569,6 +1736,12 @@ appEl.addEventListener('input', (ev) => {
 
 appEl.addEventListener('change', (ev) => {
   const t = ev.target;
+  if (t.dataset && t.dataset.aktion === 'auto-freigabe') {
+    z.autoFreigabe = t.checked;
+    z.store.saveZugang(t.checked);
+    render(true);
+    return;
+  }
   if (t.dataset && t.dataset.aktion === 'vorrat-entwurf') {
     z.vorratEntwurf = { ...(z.vorratEntwurf || {}), [t.dataset.duenger]: t.checked };
     return;
@@ -1631,6 +1804,14 @@ appEl.addEventListener('click', async (ev) => {
   const loginKnopf = ev.target.closest('[data-login]');
   if (loginKnopf) {
     const em = appEl.querySelector('#email'); if (em) z.loginEmail = em.value.trim();
+    if (loginKnopf.dataset.login === 'google') {
+      z.store.anmeldenGoogle().catch((e) => {
+        const c = (e && e.code) || '';
+        if (c.includes('popup-closed') || c.includes('cancelled-popup')) return;
+        renderLogin(c.includes('operation-not-allowed') ? 'Die Anmeldung mit Google ist noch nicht eingeschaltet.' : 'Anmelden mit Google hat nicht geklappt. Bitte noch einmal versuchen.');
+      });
+      return;
+    }
     renderLogin('', loginKnopf.dataset.login); return;
   }
   const tabKnopf = ev.target.closest('[data-tab]');
@@ -1782,7 +1963,11 @@ appEl.addEventListener('click', async (ev) => {
     }
     return;
   }
-  if (a === 'messen') { z.messOffen = z.messOffen === k.dataset.woche ? null : k.dataset.woche; render(true); return; }
+  if (a === 'messen') { z.messOffen = z.messOffen === k.dataset.woche ? null : k.dataset.woche; z.notizOffen = null; render(true); return; }
+  if (a === 'notiz') { z.notizOffen = z.notizOffen === k.dataset.woche ? null : k.dataset.woche; z.messOffen = null; render(true); const t = document.querySelector('#notizform textarea'); if (t) t.focus(); return; }
+  if (a === 'wasser-spaeter') { z.wasserSpaeter = true; render(true); return; }
+  if (a === 'plan-alle') { z.planAlle = !z.planAlle; render(true); return; }
+  if (a === 'misch-klappen') { z.mischZu = !z.mischZu; merke('mischZu', z.mischZu ? '1' : ''); render(true); return; }
   if (a === 'gabe-weg') { z.store.deleteEintrag(z.growId, k.dataset.id); render(true); return; }
   if (a === 'bearbeiten') {
     z.bearbeite = z.eintraege.find((e) => e.id === k.dataset.id) || null;

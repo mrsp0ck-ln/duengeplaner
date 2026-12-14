@@ -45,6 +45,17 @@ export async function firebaseStore(config, onStatus) {
       });
     },
     anmelden: (email, pw) => authMod.signInWithEmailAndPassword(auth, email, pw),
+    // Anmelden mit Google: erst als Fenster, wenn der Browser das blockiert, per Weiterleitung
+    anmeldenGoogle: async () => {
+      const anbieter = new authMod.GoogleAuthProvider();
+      anbieter.setCustomParameters({ prompt: 'select_account' });
+      try { await authMod.signInWithPopup(auth, anbieter); }
+      catch (e) {
+        const c = (e && e.code) || '';
+        if (c.includes('popup-blocked') || c.includes('operation-not-supported')) await authMod.signInWithRedirect(auth, anbieter);
+        else throw e;
+      }
+    },
     registrieren: async (email, pw) => {
       const r = await authMod.createUserWithEmailAndPassword(auth, email, pw);
       try { await authMod.sendEmailVerification(r.user, zurueck('bestaetigt=1')); } catch (e) { console.warn('Bestätigungsmail', e); }
@@ -148,6 +159,11 @@ export async function firebaseStore(config, onStatus) {
       return fs.onSnapshot(fs.doc(db, 'admin/ntfy'), (snap) => cb(snap.exists() ? (snap.data().kanal || '') : ''), onFehler);
     },
     saveNtfy(kanal) { return schreib(fs.setDoc(fs.doc(db, 'admin/ntfy'), { kanal })); },
+    // Neue Nutzer automatisch freischalten (nur mit bestätigter E-Mail, siehe Regeln)
+    onZugang(cb, onFehler) {
+      return fs.onSnapshot(fs.doc(db, 'admin/zugang'), (snap) => cb(snap.exists() && snap.data().automatisch === true), onFehler);
+    },
+    saveZugang(automatisch) { return schreib(fs.setDoc(fs.doc(db, 'admin/zugang'), { automatisch })); },
     onAnfragen(cb, onFehler) {
       return fs.onSnapshot(fs.collection(db, 'anfragen'), (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.zeit || 0) - (a.zeit || 0))), onFehler);
     },
@@ -246,6 +262,9 @@ export function lokalerStore() {
     leseNtfy: async () => daten.ntfy || '',
     onNtfy(cb) { return abo(() => cb(daten.ntfy || '')); },
     saveNtfy(kanal) { daten.ntfy = kanal; speichern(); return Promise.resolve(true); },
+    onZugang(cb) { return abo(() => cb(!!daten.automatisch)); },
+    saveZugang(a) { daten.automatisch = a; speichern(); return Promise.resolve(true); },
+    anmeldenGoogle: async () => {},
     onAnfragen(cb) { return abo(() => cb(Object.entries(daten.anfragen || {}).map(([id, a]) => ({ id, ...a })))); },
     onFreigaben(cb) { return abo(() => cb(Object.entries(daten.freigaben || {}).map(([id, a]) => ({ id, ...a })))); },
     freischalten(email, anfrageId) {
