@@ -14,7 +14,7 @@ const z = {
   eintraege: [],
   grundwerte: null,
   wasser: null,
-  tab: lese('tab') || 'heute',
+  tab: 'heute', // beim Öffnen immer bei "Heute" des zuletzt gewählten Grows starten
   sync: { ausCache: false, ausstehend: false },
   neuerGrow: false,
   bearbeite: null, // Eintrag, der gerade bearbeitet wird
@@ -337,7 +337,7 @@ const fehlertext = (e) => {
 };
 
 // Stand dieser Version, wird bei jedem Update angepasst
-const STAND = '09.12.2026, 10:18';
+const STAND = '14.12.2026, 18:38';
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
 const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Dünger'], ['konto', 'Konto']];
 const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);
