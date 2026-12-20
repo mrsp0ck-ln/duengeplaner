@@ -314,3 +314,10 @@ details.ernte summary { cursor: pointer; font-weight: 600; }
 :root[data-ansicht=dunkel] .haerte { background: rgba(127,214,160,0.07); }
 :root[data-ansicht=dunkel] .klappkopf { color: inherit !important; }
 @media (max-width: 520px) { table.plan .knoepfe { flex-wrap: wrap; } }
+
+/* Ohne Konto: Sicherung und Hinweise */
+.punkt.lokal { background: #f0a35a; }
+.hinweis-karte { border-left: 4px solid #f0a35a; }
+.hinweis-karte .klein { display: block; margin-top: .3rem; }
+.anmeldung ul { padding-left: 1.2rem; margin: .6rem 0 1rem; }
+.anmeldung ul li { margin-bottom: .4rem; }

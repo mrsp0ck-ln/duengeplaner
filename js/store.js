@@ -207,12 +207,26 @@ export async function firebaseStore(config, onStatus) {
     saveWasser(w) {
       return schreib(fs.setDoc(fs.doc(db, pfad('einstellungen', 'wasser')), w));
     },
+    // Alle eigenen Daten für eine Sicherungsdatei einsammeln
+    async exportiere() {
+      const doku = async (name) => { const d = await fs.getDoc(fs.doc(db, pfad('einstellungen', name))); return d.exists() ? d.data() : null; };
+      const gs = await fs.getDocs(fs.collection(db, pfad('grows')));
+      const grows = [];
+      for (const g of gs.docs) {
+        const es = await fs.getDocs(fs.collection(db, pfad('grows', g.id, 'eintraege')));
+        grows.push({ id: g.id, ...g.data(), eintraege: es.docs.map((e) => ({ id: e.id, ...e.data() })) });
+      }
+      return { grows, grundwerte: await doku('grundwerte'), wasser: await doku('wasser'), messwerte: await doku('messwerte'), licht: await doku('licht') };
+    },
   };
 }
 
-// ---------- Demo-Modus (nur dieses Gerät, ohne Login) ----------
-export function lokalerStore() {
-  const KEY = 'duengeplaner-demo';
+// ---------- Ohne Konto: Daten nur auf diesem Gerät ----------
+// modus 'demo': Vorschau ohne Firebase (alles freigeschaltet)
+// modus 'lokal': Nutzer hat bewusst "ohne Anmeldung nutzen" gewählt
+export const LOKAL_KEY = 'duengeplaner-lokal';
+export function lokalerStore(modus = 'demo') {
+  const KEY = modus === 'lokal' ? LOKAL_KEY : 'duengeplaner-demo';
   const lese = () => {
     try { return JSON.parse(localStorage.getItem(KEY)) || { grows: {}, eintraege: {}, grundwerte: null }; }
     catch { return { grows: {}, eintraege: {}, grundwerte: null }; }
@@ -226,8 +240,8 @@ export function lokalerStore() {
   const abo = (f) => { hoerer.add(f); f(); return () => hoerer.delete(f); };
 
   return {
-    modus: 'demo',
-    onUser(cb) { cb({ uid: 'demo', email: 'Demo-Modus (nur dieses Gerät)' }); return () => {}; },
+    modus,
+    onUser(cb) { cb({ uid: modus, email: modus === 'lokal' ? 'Ohne Konto (nur dieses Gerät)' : 'Demo-Modus (nur dieses Gerät)' }); return () => {}; },
     anmelden: async () => {}, registrieren: async () => {}, passwortVergessen: async () => {}, bestaetigungSenden: async () => {},
     aktionAnwenden: async () => {}, resetPruefen: async () => 'demo@beispiel.de', resetSetzen: async () => {}, passwortAendern: async () => {},
     abmelden: async () => {},
@@ -294,5 +308,22 @@ export function lokalerStore() {
     onMesswerte(cb) { return abo(() => cb(daten.messwerte || {})); },
     saveMesswerte(m) { daten.messwerte = m; speichern(); },
     saveWasser(w) { daten.wasser = w; speichern(); return Promise.resolve(true); },
+    async exportiere() { return datenAlsSicherung(daten); },
   };
+}
+
+// Gespeicherte Daten von "ohne Konto" in dasselbe Format wie beim Export bringen
+export function datenAlsSicherung(d) {
+  const grows = Object.entries(d.grows || {}).map(([id, g]) => ({
+    id, ...g, eintraege: Object.entries((d.eintraege || {})[id] || {}).map(([eid, e]) => ({ id: eid, ...e })),
+  }));
+  return { grows, grundwerte: d.grundwerte || null, wasser: d.wasser || null, messwerte: d.messwerte || null, licht: d.licht || null };
+}
+// Liegen auf diesem Gerät noch Daten aus der Nutzung ohne Konto?
+export function lokaleSicherung() {
+  try {
+    const d = JSON.parse(localStorage.getItem(LOKAL_KEY));
+    if (!d || !Object.keys(d.grows || {}).length) return null;
+    return datenAlsSicherung(d);
+  } catch { return null; }
 }
