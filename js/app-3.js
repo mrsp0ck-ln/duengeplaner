@@ -704,7 +704,7 @@ appEl.addEventListener('click', async (ev) => {
   if (a === 'notiz') { z.notizOffen = z.notizOffen === k.dataset.woche ? null : k.dataset.woche; z.messOffen = null; render(true); const t = document.querySelector('#notizform textarea'); if (t) t.focus(); return; }
   if (a === 'wasser-spaeter') { z.wasserSpaeter = true; render(true); return; }
   if (a === 'plan-alle') { z.planAlle = !z.planAlle; render(true); return; }
-  if (a === 'misch-klappen') { z.mischZu = !z.mischZu; merke('mischZu', z.mischZu ? '1' : ''); render(true); return; }
+  if (a === 'misch-klappen') { z.mischZu = !z.mischZu; merke('mischZu', z.mischZu ? '1' : '0'); render(true); return; }
   if (a === 'gabe-weg') { z.store.deleteEintrag(z.growId, k.dataset.id); render(true); return; }
   if (a === 'bearbeiten') {
     z.bearbeite = z.eintraege.find((e) => e.id === k.dataset.id) || null;
