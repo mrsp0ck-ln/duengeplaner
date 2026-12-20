@@ -88,7 +88,33 @@ function tabProtokoll(grow) {
   </form>`;
   }
   const sortiert = [...z.eintraege].sort((a, b2) => (b2.datum || '').localeCompare(a.datum || '') || (b2.gespeichert || 0) - (a.gespeichert || 0));
+  // Einträge nach Phase trennen (neueste zuerst)
+  let letztePhase = null;
   const liste = sortiert.map((e) => {
+    const ph = protokollPhase(grow, e.datum);
+    const kopf = ph.name !== letztePhase ? `<div class="phasen-kopf ph-${ph.klasse}">${ph.name}</div>` : '';
+    letztePhase = ph.name;
+    return kopf + eintragHtml(e);
+  }).join('');
+  return formular + `<div class="karte"><h1>Protokoll</h1>
+    <p class="klein">Hier steht alles, was du gemacht hast: Gießen aus dem Plan oder unter Heute, gemeldete Schritte und geänderte Düngermengen. Bei Gaben kannst du mit „Ändern“ Liter, EC, pH und eine Notiz ergänzen.</p>
+    ${liste || '<p class="klein">Noch nichts gegossen.</p>'}</div>` + verlaufKarte(grow) + erntenKarte();
+}
+
+// Zu welcher Phase ein Datum gehört (für die Trennung im Protokoll)
+function protokollPhase(grow, iso) {
+  const p = P.plan(grow, z.grundwerte, z.wasser, P.tagAus(heute()));
+  const d = P.tagAus(iso);
+  if (!p || d === null) return { name: 'Ohne Phase', klasse: 'ohne' };
+  const e = p.eckdaten;
+  if (d < e.u) return { name: 'Sämling / Steckling', klasse: 'anzucht' };
+  if (d < (e.typ === 'photo' ? e.s : e.b)) return { name: 'Wachstum', klasse: 'wachstum' };
+  if (d < e.b) return { name: 'Vorblüte / Stretch', klasse: 'stretch' };
+  if (d <= e.ernte) return { name: 'Blüte', klasse: 'bluete' };
+  return { name: 'Ernte & Curing', klasse: 'ernte' };
+}
+
+function eintragHtml(e) {
     if (e.art === 'notiz') {
       return `<div class="eintrag ereignis">
         <div><span class="datum">${P.datumDe(e.datum)}</span> <span class="klein">📝 ${esc(P.anzeige(e.woche || ''))}: ${esc(e.text)}</span></div>
@@ -106,14 +132,10 @@ function tabProtokoll(grow) {
     if (e.ecLoesung) mess.push(`EC ${zahl(e.ecLoesung)}`);
     if (e.phLoesung) mess.push(`pH ${zahl(e.phLoesung)}`);
     return `<div class="eintrag">
-      <div><span class="datum">${P.datumDe(e.datum)}</span> <span class="klein">${esc(P.anzeige(e.phase || ''))}${e.prozent && e.prozent !== 100 ? ` · ${e.prozent} %` : ''}</span></div>
+      <div><span class="datum">${P.datumDe(e.datum)}</span> <span class="klein">${esc(wocheKurz(aktuellerGrow(), P.tagAus(e.datum)) || P.anzeige(e.phase || ''))}${e.prozent && e.prozent !== 100 ? ` · ${e.prozent} %` : ''}</span></div>
       <div><button class="link-knopf klein" data-aktion="bearbeiten" data-id="${esc(e.id)}">Ändern</button></div>
       <div class="details">${esc(eintragKurz(e))}${mess.length ? '<br>' + esc(mess.join(' · ')) : ''}${e.notiz ? '<br>' + esc(e.notiz) : ''}</div>
     </div>`;
-  }).join('');
-  return formular + `<div class="karte"><h1>Protokoll</h1>
-    <p class="klein">Hier steht alles, was du gemacht hast: Gießen aus dem Plan oder unter Heute, gemeldete Schritte und geänderte Düngermengen. Bei Gaben kannst du mit „Ändern“ Liter, EC, pH und eine Notiz ergänzen.</p>
-    ${liste || '<p class="klein">Noch nichts gegossen.</p>'}</div>` + verlaufKarte(grow) + erntenKarte();
 }
 
 // Verlauf der gemessenen Werte über die Wochen (EC und pH) als kleines Diagramm

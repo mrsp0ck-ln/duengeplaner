@@ -321,3 +321,29 @@ details.ernte summary { cursor: pointer; font-weight: 600; }
 .hinweis-karte .klein { display: block; margin-top: .3rem; }
 .anmeldung ul { padding-left: 1.2rem; margin: .6rem 0 1rem; }
 .anmeldung ul li { margin-bottom: .4rem; }
+
+/* Heute: schlichte Startseite */
+.heute-kopf { margin-bottom: 8px; }
+.heute-kopf h1 { margin: 0; font-size: 24px; }
+.heute-kopf .bt { font-weight: 400; color: var(--grau); font-size: 18px; margin-left: 4px; }
+.heute-kopf .bt.klein { font-size: 13px; }
+.mengenzeile { margin: 4px 0 0; }
+.dose { position: relative; }
+.dose .leer-link { display: block; margin: 2px 0 -4px auto; font-size: 12px; color: var(--grau); padding: 0; min-height: 0; }
+.messzeile { margin: 0 0 8px; font-size: 13px; color: var(--gruen); }
+.giessreihe { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; }
+.giessreihe button { margin: 0; }
+.giessreihe .giessen-gross { flex: 1 1 140px; font-size: 17px; padding: 12px; }
+.formhuelle { margin-top: 10px; padding: 10px; border: 1px solid var(--linie); border-radius: 10px; }
+.gabenliste { margin-top: 10px; }
+.gabe-kurz { display: flex; justify-content: space-between; align-items: center; font-size: 14px; color: var(--grau); border-bottom: 1px dashed var(--linie); padding: 2px 0; }
+.haken-zeile { display: flex; gap: 8px; align-items: center; margin: 0 0 6px; }
+.haken-zeile input { width: auto; }
+
+/* Protokoll: Einträge nach Phase getrennt */
+.phasen-kopf { margin: 18px 0 4px; padding: 4px 10px; font-size: 14px; font-weight: 600; border-left: 4px solid var(--grau); background: var(--grund); border-radius: 0; }
+.phasen-kopf.ph-anzucht { border-left-color: var(--grau); }
+.phasen-kopf.ph-wachstum { border-left-color: var(--blau); }
+.phasen-kopf.ph-stretch { border-left-color: var(--c-mkp); }
+.phasen-kopf.ph-bluete { border-left-color: var(--rot); }
+.phasen-kopf.ph-ernte { border-left-color: var(--gruen); }
