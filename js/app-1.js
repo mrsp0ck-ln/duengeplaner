@@ -373,7 +373,7 @@ const fehlertext = (e) => {
 };
 
 // Stand dieser Version, wird bei jedem Update angepasst
-const STAND = '20.12.2026, 16:52';
+const STAND = '20.12.2026, 17:04';
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
 const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Dünger'], ['konto', 'Konto']];
 const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);
@@ -772,7 +772,10 @@ function planTabelle(grow, p, t, nurAktuell = false) {
   const e = p.eckdaten;
   const v = (x) => (x ? zahl(x) + ' ml' : '–');
   const mitBitter = P.wochen(p).some((w) => w.proKanne.bittersalz > 0);
-  const sp = mitBitter ? 7 : 6;
+  // Spalte für Calcium nur, wenn es einen Calcium-Dünger gibt
+  const mitCa = !!qv;
+  const sp = 5 + (mitBitter ? 1 : 0) + (mitCa ? 1 : 0);
+  const caZelle = (x) => (mitCa ? `<td class="zahl c-ca">${v(x)}</td>` : '');
   const bitterZelle = (x) => (mitBitter ? `<td class="zahl c-mg">${v(x)}</td>` : '');
   const gaben = (von, bis) => z.eintraege
     .filter((x) => { const d = P.tagAus(x.datum); return istGabe(x) && d >= von && d <= bis; })
@@ -800,7 +803,7 @@ function planTabelle(grow, p, t, nurAktuell = false) {
   if (e.u > e.start && (!nurAktuell || t < e.u)) {
     zeilen += `<tr class="${t < e.u ? 'aktuell' : ''}">
       <td>Sämling / Steckling (Zwischentopf)<br><span class="klein">${kurz(P.isoAus(e.start))} – ${kurz(P.isoAus(e.u - 1))}${e.uGeschaetzt ? ' (offen)' : ''}</span><br>${knopf(e.start, e.u - 1, 'Anzucht')}</td>
-      <td class="zahl c-blau"><label class="haken" title="Beim Gießen in der Anzucht Blau mitgeben"><input type="checkbox" data-aktion="anzucht-blau" ${z.anzuchtBlau ? 'checked' : ''}>${zahl(anzuchtBlauMl(grow))} ml</label></td><td class="zahl c-rot">–</td><td class="zahl c-mkp">–</td><td class="zahl c-ca">–</td>${bitterZelle(0)}<td class="zahl">–</td></tr>`
+      <td class="zahl c-blau"><label class="haken" title="Beim Gießen in der Anzucht Blau mitgeben"><input type="checkbox" data-aktion="anzucht-blau" ${z.anzuchtBlau ? 'checked' : ''}>${zahl(anzuchtBlauMl(grow))} ml</label></td><td class="zahl c-rot">–</td><td class="zahl c-mkp">–</td>${caZelle(0)}${bitterZelle(0)}<td class="zahl">–</td></tr>`
       + messZeile('Anzucht') + gaben(e.start, e.u - 1) + notizen('Anzucht');
   }
   const alleWochen = P.wochen(p);
@@ -817,7 +820,7 @@ function planTabelle(grow, p, t, nurAktuell = false) {
     return `<tr class="${aktuell ? 'aktuell' : ''}">
       <td>${esc(P.anzeige(w.name))}<br><span class="klein">${kurz(w.vonIso)} – ${kurz(w.bisIso)}${tage < 7 ? ` (${tage} Tag${tage === 1 ? '' : 'e'})` : ''}</span><br>${knopf(w.von, w.bis, w.name)}</td>
       <td class="zahl c-blau">${v(w.proKanne.blau)}</td><td class="zahl c-rot">${v(w.proKanne.rot)}</td>
-      <td class="zahl c-mkp">${v(w.proKanne.mkp)}</td><td class="zahl c-ca">${v(w.proKanne.calcium)}</td>${bitterZelle(w.proKanne.bittersalz)}
+      <td class="zahl c-mkp">${v(w.proKanne.mkp)}</td>${caZelle(w.proKanne.calcium)}${bitterZelle(w.proKanne.bittersalz)}
       <td class="zahl">${w.phase.loesung.istGabe ? zahl(w.phase.loesung.ecErwartet) : '–'}</td></tr>` + messZeile(w.name) + gaben(w.von, w.bis) + notizen(w.name);
   }).join('');
   if (!nurAktuell) {
@@ -830,7 +833,7 @@ function planTabelle(grow, p, t, nurAktuell = false) {
         <button class="weg" data-aktion="gabe-weg" data-id="${esc(x.id)}" aria-label="Eintrag löschen">✕</button></td></tr>`).join('');
     }
   }
-  return `<div class="tabelle-huelle"><table class="plan ${mitBitter ? 'sieben' : ''}">
-      <thead><tr><th>Woche</th><th class="zahl c-blau">Blau</th><th class="zahl c-rot">Rot</th><th class="zahl c-mkp">MKP</th><th class="zahl c-ca">${mitBitter ? ca.replace('Calcinit', 'Calci-<br>nit').replace('CalMag', 'Cal-<br>Mag') : ca}</th>${mitBitter ? '<th class="zahl c-mg">Bitter-<br>salz</th>' : ''}<th class="zahl">EC ca.</th></tr></thead>
+  return `<div class="tabelle-huelle"><table class="plan ${sp === 7 ? 'sieben' : ''}">
+      <thead><tr><th>Woche</th><th class="zahl c-blau">Blau</th><th class="zahl c-rot">Rot</th><th class="zahl c-mkp">MKP</th>${mitCa ? `<th class="zahl c-ca">${mitBitter ? ca.replace('Calcinit', 'Calci-<br>nit').replace('CalMag', 'Cal-<br>Mag') : ca}</th>` : ''}${mitBitter ? '<th class="zahl c-mg">Bitter-<br>salz</th>' : ''}<th class="zahl">EC ca.</th></tr></thead>
       <tbody>${zeilen}</tbody></table></div>`;
 }
