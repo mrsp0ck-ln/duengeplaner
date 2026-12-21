@@ -373,7 +373,7 @@ const fehlertext = (e) => {
 };
 
 // Stand dieser Version, wird bei jedem Update angepasst
-const STAND = '20.12.2026, 17:04';
+const STAND = '21.12.2026, 11:49';
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
 const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Dünger'], ['konto', 'Konto']];
 const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);
@@ -632,7 +632,11 @@ function kachel(name, wert, proL, klasse, kanne, leerKey = '') {
 
 // Gießen, Messen, Notiz für die Woche von heute, dazu die letzten Gaben
 function giessReihe(grow, woche) {
-  const letzte = gaben().slice(0, 3);
+  // Nur Gaben der laufenden Woche; gab es diese Woche noch keine, die letzte Gabe davor
+  const alle = gaben().sort((a, b) => (b.datum || '').localeCompare(a.datum || ''));
+  const dieseWoche = wocheKurz(grow, P.tagAus(heute()));
+  const inWoche = alle.filter((x) => wocheKurz(grow, P.tagAus(x.datum)) === dieseWoche);
+  const letzte = inWoche.length ? inWoche : alle.slice(0, 1);
   return `<div class="giessreihe">
       <button class="giessen-gross" data-aktion="heute-giessen">Gießen</button>
       ${woche ? `<button class="zweit" data-aktion="messen" data-woche="${esc(woche)}">Messen</button>
@@ -641,7 +645,8 @@ function giessReihe(grow, woche) {
     ${woche && z.messOffen === woche ? `<div class="formhuelle">${messForm(grow, woche)}</div>` : ''}
     ${woche && z.notizOffen === woche ? `<div class="formhuelle">${notizForm(woche)}</div>` : ''}
     ${letzte.length ? `<div class="gabenliste">${letzte.map((x) => `<div class="gabe-kurz"><span>${P.datumDe(x.datum).slice(0, 6)} gegossen · ${esc(wocheKurz(grow, P.tagAus(x.datum)))}${x.prozent && x.prozent !== 100 ? ` · ${x.prozent} %` : ''}</span>
-      <button class="weg" data-aktion="gabe-weg" data-id="${esc(x.id)}" aria-label="Eintrag löschen" title="Eintrag löschen">✕</button></div>`).join('')}</div>` : ''}`;
+      <span class="gabe-knoepfe"><button class="link-knopf" data-aktion="bearbeiten" data-id="${esc(x.id)}">ändern</button>
+      <button class="weg" data-aktion="gabe-weg" data-id="${esc(x.id)}" aria-label="Eintrag löschen" title="Eintrag löschen">✕</button></span></div>`).join('')}</div>` : ''}`;
 }
 
 // Eingabe der Messwerte und Notizen (im Plan und auf Heute)
