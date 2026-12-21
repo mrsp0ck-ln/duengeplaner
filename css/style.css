@@ -347,3 +347,5 @@ details.ernte summary { cursor: pointer; font-weight: 600; }
 .phasen-kopf.ph-stretch { border-left-color: var(--c-mkp); }
 .phasen-kopf.ph-bluete { border-left-color: var(--rot); }
 .phasen-kopf.ph-ernte { border-left-color: var(--gruen); }
+.gabe-knoepfe { display: flex; align-items: center; gap: 14px; }
+.gabe-knoepfe .link-knopf { color: var(--grau); }
