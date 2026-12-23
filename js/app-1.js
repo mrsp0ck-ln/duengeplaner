@@ -373,7 +373,7 @@ const fehlertext = (e) => {
 };
 
 // Stand dieser Version, wird bei jedem Update angepasst
-const STAND = '21.12.2026, 11:49';
+const STAND = '23.12.2026, 20:51';
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
 const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Dünger'], ['konto', 'Konto']];
 const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);
@@ -632,11 +632,8 @@ function kachel(name, wert, proL, klasse, kanne, leerKey = '') {
 
 // Gießen, Messen, Notiz für die Woche von heute, dazu die letzten Gaben
 function giessReihe(grow, woche) {
-  // Nur Gaben der laufenden Woche; gab es diese Woche noch keine, die letzte Gabe davor
-  const alle = gaben().sort((a, b) => (b.datum || '').localeCompare(a.datum || ''));
-  const dieseWoche = wocheKurz(grow, P.tagAus(heute()));
-  const inWoche = alle.filter((x) => wocheKurz(grow, P.tagAus(x.datum)) === dieseWoche);
-  const letzte = inWoche.length ? inWoche : alle.slice(0, 1);
+  // Immer die letzten zwei Gaben, neueste zuerst
+  const letzte = gaben().sort((a, b) => (b.datum || '').localeCompare(a.datum || '')).slice(0, 2);
   return `<div class="giessreihe">
       <button class="giessen-gross" data-aktion="heute-giessen">Gießen</button>
       ${woche ? `<button class="zweit" data-aktion="messen" data-woche="${esc(woche)}">Messen</button>
