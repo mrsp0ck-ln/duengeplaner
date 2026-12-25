@@ -449,12 +449,19 @@ function lokalUebernehmenKarte() {
     <button type="button" class="zweit" data-aktion="lokal-ignorieren">Nicht übernehmen</button></div></div>`;
 }
 
+// Bedienung: Vibration bei Knöpfen
+function bedienKarte() {
+  return `<div class="karte"><h2 style="margin-top:0">Bedienung</h2>
+    <label class="haken-zeile"><input type="checkbox" data-aktion="haptik-schalter" ${lese('haptik') === '0' ? '' : 'checked'}> Vibration bei Knöpfen (Gießen, Speichern, Ändern, Löschen)</label>
+    <p class="klein">Klappt auf Android-Handys. Auf dem iPhone nur ab iOS 17.5 und nicht bei jedem Knopf, weil Safari keine richtige Vibration erlaubt.</p></div>`;
+}
+
 function tabKonto() {
   if (z.store.modus === 'lokal') {
     return `<div class="karte"><h2 style="margin-top:0">Ohne Konto</h2>
       <p>Du nutzt den Düngeplaner ohne Anmeldung. Deine Daten liegen nur auf diesem Gerät und werden nicht abgeglichen.</p>
       <p class="klein stand">App-Stand: ${STAND}</p></div>
-      ${sicherungKarte()}
+      ${sicherungKarte()}${bedienKarte()}
       <div class="karte"><h2 style="margin-top:0">Doch ein Konto nutzen</h2>
       <p class="klein">Mit Konto sind deine Daten auf Handy und PC gleich und gehen nicht verloren, wenn ein Gerät kaputtgeht. Nach der Anmeldung kannst du die Daten von diesem Gerät mit einem Klick übernehmen.</p>
       <div class="knopfreihe"><button type="button" class="zweit" data-aktion="konto-wechsel">Anmelden oder Konto erstellen</button></div></div>`;
@@ -475,7 +482,7 @@ function tabKonto() {
       ${z.pwMeldung ? `<p class="${z.pwMeldung.gut ? 'hinweis' : 'fehler'}">${esc(z.pwMeldung.text)}</p>` : ''}
       <div class="knopfreihe"><button type="submit">Passwort ändern</button></div>
     </form>
-    ${sicherungKarte()}`;
+    ${sicherungKarte()}${bedienKarte()}`;
 }
 
 // Nachricht über ntfy.sh verschicken

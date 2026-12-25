@@ -196,10 +196,35 @@ const zahlAus = (v) => {
   return isNaN(n) ? null : n;
 };
 
+// ---------- Kurzes Vibrieren bei Knöpfen (abschaltbar unter Einstellungen → Konto) ----------
+let iosSchalter = null;
+function haptik(art = 'tipp') {
+  if (lese('haptik') === '0') return;
+  try {
+    if (typeof navigator.vibrate === 'function') { navigator.vibrate(art === 'weg' ? [15, 70, 15] : 20); return; }
+    // iPhone: Safari kann nicht vibrieren, ein versteckter Schalter löst aber die Taptic Engine aus (ab iOS 17.5, nur beim Antippen)
+    if (!/iPhone|iPad|iPod/.test(navigator.userAgent) && !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return;
+    if (!iosSchalter) {
+      iosSchalter = document.createElement('label');
+      iosSchalter.setAttribute('aria-hidden', 'true');
+      iosSchalter.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
+      const box = document.createElement('input');
+      box.type = 'checkbox'; box.setAttribute('switch', ''); box.tabIndex = -1;
+      iosSchalter.appendChild(box);
+      document.body.appendChild(iosSchalter);
+    }
+    iosSchalter.click();
+    if (art === 'weg') setTimeout(() => iosSchalter && iosSchalter.click(), 90);
+  } catch { /* Vibration ist nur ein Extra */ }
+}
+const HAPTIK_TIPP = new Set(['heute-giessen', 'giessen', 'messen', 'notiz', 'bearbeiten', 'melden', 'leer', 'datum-aendern', 'sicherung-export']);
+const HAPTIK_WEG = new Set(['gabe-weg', 'eintrag-loeschen', 'grow-loeschen', 'melden-weg', 'lampe-weg', 'fb-weg', 'entfernen']);
+
 appEl.addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const form = ev.target;
   const fd = new FormData(form);
+  haptik();
 
   if (form.id === 'pwneuform') {
     if (fd.get('neu') !== fd.get('neu2')) { z.pwMeldung = { text: 'Die beiden neuen Passwörter stimmen nicht überein.' }; render(true); return; }
@@ -459,6 +484,7 @@ appEl.addEventListener('input', (ev) => {
 
 appEl.addEventListener('change', (ev) => {
   const t = ev.target;
+  if (t.dataset && t.dataset.aktion === 'haptik-schalter') { merke('haptik', t.checked ? '1' : '0'); if (t.checked) haptik(); return; }
   if (t.id === 'importdatei') { sicherungEinlesen(t.files && t.files[0]); t.value = ''; return; }
   if (t.dataset && t.dataset.aktion === 'auto-freigabe') {
     z.autoFreigabe = t.checked;
@@ -551,6 +577,8 @@ appEl.addEventListener('click', async (ev) => {
   const k = ev.target.closest('[data-aktion]');
   if (!k) return;
   const a = k.dataset.aktion;
+  if (HAPTIK_TIPP.has(a)) haptik();
+  else if (HAPTIK_WEG.has(a)) haptik('weg');
   const form = k.closest('form');
 
   if (a === 'bestaetigung') {
