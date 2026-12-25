@@ -373,7 +373,7 @@ const fehlertext = (e) => {
 };
 
 // Stand dieser Version, wird bei jedem Update angepasst
-const STAND = '23.12.2026, 20:51';
+const STAND = '25.12.2026, 12:33';
 const GROW_TABS = [['heute', 'Heute'], ['plan', 'Plan'], ['licht', 'Licht'], ['protokoll', 'Protokoll']];
 const EINST_TABS = [['lampen', 'Lampen'], ['wasser', 'Wasser'], ['grundwerte', 'Dünger'], ['konto', 'Konto']];
 const einstTabs = () => (istAdmin() && z.store.modus !== 'demo' || z.store.modus === 'demo' ? [...EINST_TABS, ['nutzer', 'Nutzer']] : EINST_TABS);
